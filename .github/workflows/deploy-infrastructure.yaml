@@ -47,7 +47,7 @@ jobs:
             --no-fail-on-empty-changeset \
             --parameter-overrides \
               SenseNovaApiKey="${{ secrets.SENSENOVA_API_KEY }}" \
-              BackendImageUri="${{ steps.ecr.outputs.image_uri }}" \
+              BackendImageUri="${{ secrets.ECR_Image_URI }}" \
               CloudFrontCertificateArn="${{ vars.CLOUDFRONT_CERTIFICATE_ARN }}" \
               AlbCertificateArn="${{ vars.ALB_CERTIFICATE_ARN }}"
 
