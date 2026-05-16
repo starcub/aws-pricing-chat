@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# Build stage — compile TypeScript
+# ---------------------------------------------------------------------------
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+
+# Install dependencies first (layer cache)
+COPY aws-pricing-chat/backend/package*.json ./
+RUN npm ci --omit=dev
+
+# Copy source and compile
+COPY aws-pricing-chat/backend/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Runtime stage
+# ---------------------------------------------------------------------------
+FROM node:22-alpine AS runtime
+
+# Install Python + pip (required by uvx / uv for aws-pricing-mcp-server)
+# and npx is already available via node image
+RUN apk add --no-cache python3 py3-pip curl \
+    && pip3 install --no-cache-dir uv --break-system-packages
+
+WORKDIR /app
+
+# Copy compiled output and production node_modules from builder
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./package.json
+
+# Pre-warm npx cache for the MCP server package so first startup is faster.
+# This runs at image build time; the actual server is spawned at runtime.
+RUN npx --yes sample-aws-pricing-calculator-mcp@latest --help 2>/dev/null || true
+
+ENV NODE_ENV=production
+ENV PORT=3001
+
+EXPOSE 3001
+
+# Run as non-root
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+
+CMD ["node", "dist/server.js"]

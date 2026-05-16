@@ -1,0 +1,725 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AWS Pricing Chat — full-stack infrastructure for awsquote.com.
+  Frontend: S3 + CloudFront (awsquote.com)
+  Backend:  ECS Fargate + ALB (api.awsquote.com)
+  Region:   ap-southeast-2
+
+# ---------------------------------------------------------------------------
+# Parameters
+# ---------------------------------------------------------------------------
+Parameters:
+
+  # ── Secrets / runtime config ──────────────────────────────────────────────
+  SenseNovaApiKey:
+    Type: String
+    NoEcho: true
+    Description: >
+      SenseNova API key (SENSENOVA_API_KEY). Stored in SSM Parameter Store as
+      a SecureString and injected into the ECS task at runtime.
+
+  # ── Container image ───────────────────────────────────────────────────────
+  BackendImageUri:
+    Type: String
+    Description: >
+      Full ECR image URI for the backend container, e.g.
+      123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/aws-pricing-chat-backend:latest
+
+  # ── TLS certificates (must be pre-issued in ACM) ─────────────────────────
+  CloudFrontCertificateArn:
+    Type: String
+    Description: >
+      ACM certificate ARN for awsquote.com (must be in us-east-1 for CloudFront).
+
+  AlbCertificateArn:
+    Type: String
+    Description: >
+      ACM certificate ARN for api.awsquote.com (must be in ap-southeast-2).
+
+  # ── Networking ────────────────────────────────────────────────────────────
+  VpcCidr:
+    Type: String
+    Default: '10.0.0.0/16'
+
+  PublicSubnet1Cidr:
+    Type: String
+    Default: '10.0.1.0/24'
+
+  PublicSubnet2Cidr:
+    Type: String
+    Default: '10.0.2.0/24'
+
+  PrivateSubnet1Cidr:
+    Type: String
+    Default: '10.0.11.0/24'
+
+  PrivateSubnet2Cidr:
+    Type: String
+    Default: '10.0.12.0/24'
+
+# ---------------------------------------------------------------------------
+# Metadata
+# ---------------------------------------------------------------------------
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: 'Application Secrets' }
+        Parameters: [SenseNovaApiKey]
+      - Label: { default: 'Container Image' }
+        Parameters: [BackendImageUri]
+      - Label: { default: 'TLS Certificates' }
+        Parameters: [CloudFrontCertificateArn, AlbCertificateArn]
+      - Label: { default: 'Networking' }
+        Parameters: [VpcCidr, PublicSubnet1Cidr, PublicSubnet2Cidr, PrivateSubnet1Cidr, PrivateSubnet2Cidr]
+
+# ---------------------------------------------------------------------------
+# Resources
+# ---------------------------------------------------------------------------
+Resources:
+
+  # ==========================================================================
+  # 1. SSM Parameter — SenseNova API key
+  # ==========================================================================
+  SenseNovaApiKeyParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /aws-pricing-chat/SENSENOVA_API_KEY
+      Type: String          # CloudFormation does not support SecureString natively;
+                            # use the AWS CLI / console to convert to SecureString after deploy,
+                            # or manage via Secrets Manager (see README).
+      Value: !Ref SenseNovaApiKey
+      Description: SenseNova API key for the AWS Pricing Chat backend
+
+  # ==========================================================================
+  # 2. VPC & Networking
+  # ==========================================================================
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-vpc
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-igw
+
+  VpcGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  # ── Public subnets (ALB lives here) ───────────────────────────────────────
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref PublicSubnet1Cidr
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-public-1
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref PublicSubnet2Cidr
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-public-2
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-public-rt
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: '0.0.0.0/0'
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnet1RouteTableAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet2RouteTableAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  # ── NAT Gateway (ECS tasks in private subnets need outbound internet for npx/uvx) ──
+  NatEip:
+    Type: AWS::EC2::EIP
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      Domain: vpc
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicSubnet1
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-nat
+
+  # ── Private subnets (ECS tasks live here) ─────────────────────────────────
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref PrivateSubnet1Cidr
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-private-1
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref PrivateSubnet2Cidr
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-private-2
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-private-rt
+
+  PrivateRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: '0.0.0.0/0'
+      NatGatewayId: !Ref NatGateway
+
+  PrivateSubnet1RouteTableAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1
+      RouteTableId: !Ref PrivateRouteTable
+
+  PrivateSubnet2RouteTableAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable
+
+  # ==========================================================================
+  # 3. S3 — Frontend static assets
+  # ==========================================================================
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'awsquote-frontend-${AWS::AccountId}'
+      # Block all public access — CloudFront uses OAC
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: Name
+          Value: awsquote-frontend
+
+  # Origin Access Control for CloudFront → S3
+  FrontendOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: awsquote-frontend-oac
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOAC
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${FrontendBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}'
+
+  # ==========================================================================
+  # 4. CloudFront — Frontend distribution (awsquote.com)
+  # ==========================================================================
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: awsquote.com frontend
+        Aliases:
+          - awsquote.com
+          - www.awsquote.com
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        PriceClass: PriceClass_All
+
+        Origins:
+          - Id: S3Origin
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            S3OriginConfig:
+              OriginAccessIdentity: ''   # empty — using OAC instead of OAI
+            OriginAccessControlId: !GetAtt FrontendOAC.Id
+
+        DefaultCacheBehavior:
+          TargetOriginId: S3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # CachingOptimized (AWS managed)
+          OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf  # CORS-S3Origin (AWS managed)
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          Compress: true
+
+        # SPA fallback — serve index.html for any 403/404 from S3
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CloudFrontCertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+
+        Logging:
+          Bucket: !GetAtt LogsBucket.DomainName
+          Prefix: cloudfront/
+
+      Tags:
+        - Key: Name
+          Value: awsquote-frontend-cf
+
+  # ==========================================================================
+  # 5. S3 — Access logs bucket (CloudFront + ALB)
+  # ==========================================================================
+  LogsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'awsquote-logs-${AWS::AccountId}'
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerPreferred
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-logs-90-days
+            Status: Enabled
+            ExpirationInDays: 90
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  LogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref LogsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # ALB access logs delivery
+          - Sid: AllowAlbLogs
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::783225319266:root'  # ap-southeast-2 ELB account
+            Action: s3:PutObject
+            Resource: !Sub '${LogsBucket.Arn}/alb/*'
+
+  # ==========================================================================
+  # 6. Security Groups
+  # ==========================================================================
+
+  # ALB — accepts HTTPS from the internet
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ALB — allow HTTPS inbound
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: '0.0.0.0/0'
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: '::/0'
+        # HTTP redirect
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: '0.0.0.0/0'
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: '::/0'
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-alb-sg
+
+  # ECS tasks — only accept traffic from the ALB
+  EcsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ECS tasks — allow traffic from ALB only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3001
+          ToPort: 3001
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ecs-sg
+
+  # ==========================================================================
+  # 7. Application Load Balancer (api.awsquote.com)
+  # ==========================================================================
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: aws-pricing-chat-alb
+      Scheme: internet-facing
+      Type: application
+      Subnets:
+        - !Ref PublicSubnet1
+        - !Ref PublicSubnet2
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+      LoadBalancerAttributes:
+        - Key: access_logs.s3.enabled
+          Value: 'true'
+        - Key: access_logs.s3.bucket
+          Value: !Ref LogsBucket
+        - Key: access_logs.s3.prefix
+          Value: alb
+        - Key: idle_timeout.timeout_seconds
+          Value: '120'
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-alb
+
+  AlbTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: aws-pricing-chat-tg
+      VpcId: !Ref Vpc
+      Protocol: HTTP
+      Port: 3001
+      TargetType: ip
+      HealthCheckPath: /api/tools
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '30'
+
+  # HTTP → HTTPS redirect
+  AlbHttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: '443'
+            StatusCode: HTTP_301
+
+  AlbHttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Protocol: HTTPS
+      Port: 443
+      Certificates:
+        - CertificateArn: !Ref AlbCertificateArn
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref AlbTargetGroup
+
+  # ==========================================================================
+  # 8. IAM — ECS Task roles
+  # ==========================================================================
+
+  # Execution role — used by ECS agent to pull image and fetch secrets
+  EcsTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: aws-pricing-chat-ecs-execution-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: ReadSsmParam
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameters
+                  - ssm:GetParameter
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aws-pricing-chat/*'
+
+  # Task role — permissions the application code itself needs at runtime
+  EcsTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: aws-pricing-chat-ecs-task-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BedrockAndPricing
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Bedrock — used by @anthropic-ai/bedrock-sdk
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: '*'
+              # AWS Pricing API — used by aws-pricing-mcp-server
+              - Effect: Allow
+                Action:
+                  - pricing:DescribeServices
+                  - pricing:GetAttributeValues
+                  - pricing:GetProducts
+                Resource: '*'
+              # SSM read (runtime config)
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aws-pricing-chat/*'
+
+  # ==========================================================================
+  # 9. CloudWatch Logs
+  # ==========================================================================
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/aws-pricing-chat-backend
+      RetentionInDays: 30
+
+  # ==========================================================================
+  # 10. ECS Cluster
+  # ==========================================================================
+  EcsCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: aws-pricing-chat
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat
+
+  # ==========================================================================
+  # 11. ECS Task Definition
+  #
+  # Minimum Fargate size: 0.25 vCPU / 512 MB
+  # The backend spawns npx and uvx child processes, so we bump to
+  # 0.5 vCPU / 1 GB which is the smallest practical size for this workload.
+  # ==========================================================================
+  BackendTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: aws-pricing-chat-backend
+      Cpu: '512'        # 0.5 vCPU
+      Memory: '1024'    # 1 GB
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt EcsTaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt EcsTaskRole.Arn
+      ContainerDefinitions:
+        - Name: backend
+          Image: !Ref BackendImageUri
+          Essential: true
+          PortMappings:
+            - ContainerPort: 3001
+              Protocol: tcp
+          Environment:
+            - Name: PORT
+              Value: '3001'
+            - Name: AWS_REGION
+              Value: !Ref AWS::Region
+            - Name: FRONTEND_ORIGIN
+              Value: 'https://awsquote.com'
+            - Name: NODE_ENV
+              Value: production
+          Secrets:
+            - Name: SENSENOVA_API_KEY
+              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aws-pricing-chat/SENSENOVA_API_KEY'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref BackendLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: backend
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - 'wget -qO- http://localhost:3001/api/tools || exit 1'
+            Interval: 30
+            Timeout: 10
+            Retries: 3
+            StartPeriod: 60   # give MCP servers time to start
+
+  # ==========================================================================
+  # 12. ECS Service
+  # ==========================================================================
+  BackendService:
+    Type: AWS::ECS::Service
+    DependsOn: AlbHttpsListener
+    Properties:
+      ServiceName: aws-pricing-chat-backend
+      Cluster: !Ref EcsCluster
+      TaskDefinition: !Ref BackendTaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: 1
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets:
+            - !Ref PrivateSubnet1
+            - !Ref PrivateSubnet2
+          SecurityGroups:
+            - !Ref EcsSecurityGroup
+          AssignPublicIp: DISABLED
+      LoadBalancers:
+        - ContainerName: backend
+          ContainerPort: 3001
+          TargetGroupArn: !Ref AlbTargetGroup
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-backend
+
+  # ==========================================================================
+  # 13. DNS — managed externally in Cloudflare
+  # ==========================================================================
+  # No Route 53 resources. After deploying this stack, add the following
+  # records in Cloudflare (see Outputs for the exact values):
+  #
+  #   awsquote.com      CNAME  <CloudFrontDomain>   proxy: ON  (orange cloud)
+  #   www.awsquote.com  CNAME  <CloudFrontDomain>   proxy: ON  (orange cloud)
+  #   api.awsquote.com  CNAME  <AlbDnsName>         proxy: OFF (grey cloud / DNS-only)
+  #
+  # The ALB record MUST be DNS-only (grey cloud) so that TLS terminates at
+  # the ALB using your ACM certificate. Cloudflare proxying an ALB breaks
+  # the TLS handshake because Cloudflare would present its own certificate.
+  #
+  # For the ACM certificate on api.awsquote.com you will need to add the
+  # CNAME validation record that ACM generates into Cloudflare DNS.
+
+# ---------------------------------------------------------------------------
+# Outputs
+# ---------------------------------------------------------------------------
+Outputs:
+
+  # ── Cloudflare DNS — add these records after deploying ───────────────────
+  CloudflareCnameApex:
+    Description: >
+      Cloudflare DNS — awsquote.com and www.awsquote.com:
+      Type=CNAME, Target=this value, Proxy=ON (orange cloud)
+    Value: !GetAtt FrontendDistribution.DomainName
+
+  CloudflareCnameApi:
+    Description: >
+      Cloudflare DNS — api.awsquote.com:
+      Type=CNAME, Target=this value, Proxy=OFF (grey cloud / DNS-only)
+    Value: !GetAtt Alb.DNSName
+
+  # ── Frontend deployment ───────────────────────────────────────────────────
+  FrontendBucketName:
+    Description: S3 bucket — sync your Vite build output here
+    Value: !Ref FrontendBucket
+    Export:
+      Name: !Sub '${AWS::StackName}-FrontendBucket'
+
+  CloudFrontDistributionId:
+    Description: CloudFront distribution ID — use for cache invalidation after each frontend deploy
+    Value: !Ref FrontendDistribution
+    Export:
+      Name: !Sub '${AWS::StackName}-CloudFrontDistributionId'
+
+  # ── Backend ───────────────────────────────────────────────────────────────
+  EcsClusterName:
+    Description: ECS cluster name
+    Value: !Ref EcsCluster
+    Export:
+      Name: !Sub '${AWS::StackName}-EcsCluster'
+
+  EcsServiceName:
+    Description: ECS service name
+    Value: !GetAtt BackendService.Name
+    Export:
+      Name: !Sub '${AWS::StackName}-EcsService'
+
+  BackendLogGroupName:
+    Description: CloudWatch log group for backend container logs
+    Value: !Ref BackendLogGroup

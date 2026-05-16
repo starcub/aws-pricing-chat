@@ -1,0 +1,131 @@
+import { useState } from 'react';
+import type { Message, AttachmentMeta } from './types';
+import { MessageThread } from './components/MessageThread';
+import { InputBar } from './components/InputBar';
+import { sendMessage, resetSession } from './chatApi';
+
+// AWS smile SVG logo mark
+function AwsLogo() {
+  return (
+    <svg className="app__logo" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="32" height="32" rx="4" fill="#232F3E"/>
+      <path d="M9 20.5c3.9 1.8 8.3 2.8 13 2.8" stroke="#FF9900" strokeWidth="2" strokeLinecap="round"/>
+      <path d="M20.5 21.5l2.5 1.8-2.5 1.2" stroke="#FF9900" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+      <text x="5" y="17" fontFamily="Arial" fontWeight="bold" fontSize="10" fill="white">AWS</text>
+    </svg>
+  );
+}
+
+const EXAMPLE_PROMPTS = [
+  'Create an estimate for 5x t3.medium EC2 in us-east-1',
+  'Serverless API with Lambda + API Gateway',
+  'RDS PostgreSQL db.r6g.large, Multi-AZ',
+  'S3 + CloudFront for static website',
+];
+
+function App() {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [inputText, setInputText] = useState('');
+
+  async function handleSubmit(text: string, files: File[]) {
+    setInputText('');
+    const attachments: AttachmentMeta[] = files.map((f) => ({
+      name: f.name,
+      mimeType: f.type || 'application/octet-stream',
+    }));
+
+    const userMessage: Message = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: text,
+      attachments: attachments.length > 0 ? attachments : undefined,
+    };
+    setMessages((prev) => [...prev, userMessage]);
+    setIsLoading(true);
+
+    try {
+      const responseText = await sendMessage(text, files);
+      setMessages((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), role: 'assistant', content: responseText },
+      ]);
+    } catch (err) {
+      const errorText = err instanceof Error ? err.message : 'An unexpected error occurred.';
+      setMessages((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), role: 'assistant', content: errorText, isError: true },
+      ]);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleReset() {
+    try {
+      await resetSession();
+    } catch {
+      // best-effort
+    }
+    setMessages([]);
+    setInputText('');
+  }
+
+  const isEmpty = messages.length === 0;
+
+  return (
+    <div className="app">
+      <header className="app__header">
+        <div className="app__header-left">
+          <AwsLogo />
+          <h1 className="app__title">
+            AWS <span>Pricing</span> Chat
+          </h1>
+        </div>
+        <button
+          type="button"
+          className="app__reset"
+          onClick={handleReset}
+          disabled={isLoading}
+          aria-label="Start a new conversation"
+          title="Start a new conversation"
+        >
+          {/* Refresh / new-chat icon */}
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }}>
+            <path d="M13.65 2.35A8 8 0 1 0 15 8h-1.5a6.5 6.5 0 1 1-1.1-3.6L10 6h5V1l-1.35 1.35z"/>
+          </svg>
+          New Chat
+        </button>
+      </header>
+
+      {isEmpty ? (
+        <div className="app__welcome">
+          <div className="app__welcome-icon">💰</div>
+          <h2>AWS Cost Estimator</h2>
+          <p>
+            Describe your architecture in plain English, attach a diagram or spreadsheet,
+            and get an instant AWS pricing estimate.
+          </p>
+          <div className="app__welcome-chips">
+            {EXAMPLE_PROMPTS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className="app__welcome-chip"
+                onClick={() => setInputText(p)}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <MessageThread messages={messages} isLoading={isLoading} />
+      )}
+
+      <InputBar onSubmit={handleSubmit} isLoading={isLoading} value={inputText} onChangeText={setInputText} />
+    </div>
+  );
+}
+
+export default App;
