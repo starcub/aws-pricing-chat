@@ -83,7 +83,7 @@ Resources:
   SenseNovaApiKeyParam:
     Type: AWS::SSM::Parameter
     Properties:
-      Name: /aws-pricing-chat/SENSENOVA_API_KEY
+      Name: /pricing-chat/SENSENOVA_API_KEY
       Type: String          # CloudFormation does not support SecureString natively;
                             # use the AWS CLI / console to convert to SecureString after deploy,
                             # or manage via Secrets Manager (see README).
@@ -511,7 +511,7 @@ Resources:
                 Action:
                   - ssm:GetParameters
                   - ssm:GetParameter
-                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aws-pricing-chat/*'
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pricing-chat/*'
 
   # Task role — permissions the application code itself needs at runtime
   EcsTaskRole:
@@ -548,7 +548,7 @@ Resources:
                 Action:
                   - ssm:GetParameter
                   - ssm:GetParameters
-                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aws-pricing-chat/*'
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pricing-chat/*'
 
   # ==========================================================================
   # 9. CloudWatch Logs
@@ -609,7 +609,7 @@ Resources:
               Value: production
           Secrets:
             - Name: SENSENOVA_API_KEY
-              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/aws-pricing-chat/SENSENOVA_API_KEY'
+              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pricing-chat/SENSENOVA_API_KEY'
           LogConfiguration:
             LogDriver: awslogs
             Options:
