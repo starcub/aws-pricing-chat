@@ -8,59 +8,17 @@ on:
       - 'infra/cloudformation.yaml'
       - '.github/workflows/deploy-infrastructure.yaml'
   workflow_dispatch:
-    inputs:
-      deploy_oidc:
-        description: 'Also deploy OIDC roles (only needed once)'
-        required: false
-        default: 'false'
-        type: boolean
 
 permissions:
   id-token: write
   contents: read
 
+env:
+  AWS_REGION: ap-southeast-2
+
 jobs:
-  deploy-oidc:
-    runs-on: ubuntu-latest
-    if: ${{ github.event.inputs.deploy_oidc == 'true' || github.event_name == 'push' }}
-    
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_CFN_DEPLOYER_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Deploy OIDC stack
-        run: |
-          aws cloudformation deploy \
-            --stack-name aws-pricing-chat-oidc \
-            --template-file infra/github-oidc.yaml \
-            --region ${{ vars.AWS_REGION }} \
-            --capabilities CAPABILITY_NAMED_IAM \
-            --no-fail-on-empty-changeset
-
-      - name: Get OIDC stack outputs
-        run: |
-          echo "### OIDC Stack Outputs" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Add these secrets to your GitHub repository:" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          aws cloudformation describe-stacks \
-            --stack-name aws-pricing-chat-oidc \
-            --query "Stacks[0].Outputs[?contains(OutputKey, 'RoleArn')].OutputValue" \
-            --output text \
-            --region ${{ vars.AWS_REGION }} >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
   deploy-infrastructure:
     runs-on: ubuntu-latest
-    needs: deploy-oidc
-    if: always() && (needs.deploy-oidc.result == 'success' || needs.deploy-oidc.result == 'skipped')
 
     steps:
       - name: Checkout
@@ -70,14 +28,13 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_CFN_DEPLOYER_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Get ECR repository URI
         id: ecr
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          REGION=${{ vars.AWS_REGION }}
-          IMAGE_URI=$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/aws-pricing-chat-backend:latest
+          IMAGE_URI=$ACCOUNT_ID.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/aws-pricing-chat-backend:latest
           echo "image_uri=$IMAGE_URI" >> $GITHUB_OUTPUT
 
       - name: Deploy CloudFormation stack
@@ -85,7 +42,7 @@ jobs:
           aws cloudformation deploy \
             --stack-name aws-pricing-chat \
             --template-file infra/cloudformation.yaml \
-            --region ${{ vars.AWS_REGION }} \
+            --region ${{ env.AWS_REGION }} \
             --capabilities CAPABILITY_NAMED_IAM \
             --no-fail-on-empty-changeset \
             --parameter-overrides \
@@ -108,13 +65,13 @@ jobs:
             --stack-name aws-pricing-chat \
             --query "Stacks[0].Outputs[?OutputKey=='CloudflareCnameApex'].OutputValue" \
             --output text \
-            --region ${{ vars.AWS_REGION }})
+            --region ${{ env.AWS_REGION }})
           
           ALB_DOMAIN=$(aws cloudformation describe-stacks \
             --stack-name aws-pricing-chat \
             --query "Stacks[0].Outputs[?OutputKey=='CloudflareCnameApi'].OutputValue" \
             --output text \
-            --region ${{ vars.AWS_REGION }})
+            --region ${{ env.AWS_REGION }})
           
           echo "| awsquote.com | CNAME | $CF_DOMAIN | ON (orange) |" >> $GITHUB_STEP_SUMMARY
           echo "| www.awsquote.com | CNAME | $CF_DOMAIN | ON (orange) |" >> $GITHUB_STEP_SUMMARY
@@ -127,4 +84,4 @@ jobs:
             --stack-name aws-pricing-chat \
             --query "Stacks[0].Outputs" \
             --output table \
-            --region ${{ vars.AWS_REGION }} >> $GITHUB_STEP_SUMMARY
+            --region ${{ env.AWS_REGION }} >> $GITHUB_STEP_SUMMARY

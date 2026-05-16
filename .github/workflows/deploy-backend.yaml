@@ -14,6 +14,9 @@ permissions:
   id-token: write
   contents: read
 
+env:
+  AWS_REGION: ap-southeast-2
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -26,7 +29,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ECR_PUSH_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Login to Amazon ECR
         id: login-ecr
@@ -55,7 +58,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ECS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Update ECS service
         run: |
@@ -63,14 +66,14 @@ jobs:
             --cluster aws-pricing-chat \
             --service aws-pricing-chat-backend \
             --force-new-deployment \
-            --region ${{ vars.AWS_REGION }}
+            --region ${{ env.AWS_REGION }}
 
       - name: Wait for ECS service stability
         run: |
           aws ecs wait services-stable \
             --cluster aws-pricing-chat \
             --services aws-pricing-chat-backend \
-            --region ${{ vars.AWS_REGION }}
+            --region ${{ env.AWS_REGION }}
 
       - name: Deployment summary
         run: |

@@ -55,27 +55,7 @@ Resources:
               StringLike:
                 token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${RepositoryName}:*
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/CloudFormationFullAccess
-      Policies:
-        - PolicyName: DeployInfrastructure
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              # CloudFormation needs to create all resources in the main stack
-              - Effect: Allow
-                Action: '*'
-                Resource: '*'
-                Condition:
-                  StringEquals:
-                    aws:RequestedRegion: ap-southeast-2
-              # Also allow us-east-1 for ACM certificate operations (CloudFront requirement)
-              - Effect: Allow
-                Action:
-                  - acm:DescribeCertificate
-                  - acm:GetCertificate
-                  - acm:ListCertificates
-                Resource: '*'
-
+        - arn:aws:iam::aws:policy/AdministratorAccess
   # ==========================================================================
   # 3. Role for ECR push (backend container images)
   # ==========================================================================

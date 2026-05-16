@@ -13,6 +13,9 @@ permissions:
   id-token: write
   contents: read
 
+env:
+  AWS_REGION: ap-southeast-2
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -25,7 +28,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_FRONTEND_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Get stack outputs
         id: stack-outputs
@@ -34,13 +37,13 @@ jobs:
             --stack-name aws-pricing-chat \
             --query "Stacks[0].Outputs[?OutputKey=='FrontendBucketName'].OutputValue" \
             --output text \
-            --region ${{ vars.AWS_REGION }})
+            --region ${{ env.AWS_REGION }})
           
           DISTRIBUTION_ID=$(aws cloudformation describe-stacks \
             --stack-name aws-pricing-chat \
             --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDistributionId'].OutputValue" \
             --output text \
-            --region ${{ vars.AWS_REGION }})
+            --region ${{ env.AWS_REGION }})
           
           echo "bucket_name=$BUCKET_NAME" >> $GITHUB_OUTPUT
           echo "distribution_id=$DISTRIBUTION_ID" >> $GITHUB_OUTPUT
@@ -68,7 +71,7 @@ jobs:
         run: |
           aws s3 sync frontend/dist/ s3://$BUCKET_NAME/ \
             --delete \
-            --region ${{ vars.AWS_REGION }}
+            --region ${{ env.AWS_REGION }}
 
       - name: Invalidate CloudFront
         env:
