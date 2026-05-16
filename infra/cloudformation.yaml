@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >
-  AWS Pricing Chat — full-stack infrastructure for awsquote.com.
+  AWS Pricing Chat - full-stack infrastructure for awsquote.com.
   Frontend: S3 + CloudFront (awsquote.com)
   Backend:  ECS Fargate + ALB (api.awsquote.com)
   Region:   ap-southeast-2
@@ -78,7 +78,7 @@ Metadata:
 Resources:
 
   # ==========================================================================
-  # 1. SSM Parameter — SenseNova API key
+  # 1. SSM Parameter - SenseNova API key
   # ==========================================================================
   SenseNovaApiKeyParam:
     Type: AWS::SSM::Parameter
@@ -232,13 +232,13 @@ Resources:
       RouteTableId: !Ref PrivateRouteTable
 
   # ==========================================================================
-  # 3. S3 — Frontend static assets
+  # 3. S3 - Frontend static assets
   # ==========================================================================
   FrontendBucket:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub 'awsquote-frontend-${AWS::AccountId}'
-      # Block all public access — CloudFront uses OAC
+      # Block all public access - CloudFront uses OAC
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -276,7 +276,7 @@ Resources:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}'
 
   # ==========================================================================
-  # 4. CloudFront — Frontend distribution (awsquote.com)
+  # 4. CloudFront - Frontend distribution (awsquote.com)
   # ==========================================================================
   FrontendDistribution:
     Type: AWS::CloudFront::Distribution
@@ -295,7 +295,7 @@ Resources:
           - Id: S3Origin
             DomainName: !GetAtt FrontendBucket.RegionalDomainName
             S3OriginConfig:
-              OriginAccessIdentity: ''   # empty — using OAC instead of OAI
+              OriginAccessIdentity: ''   # empty - using OAC instead of OAI
             OriginAccessControlId: !GetAtt FrontendOAC.Id
 
         DefaultCacheBehavior:
@@ -306,7 +306,7 @@ Resources:
           AllowedMethods: [GET, HEAD, OPTIONS]
           Compress: true
 
-        # SPA fallback — serve index.html for any 403/404 from S3
+        # SPA fallback - serve index.html for any 403/404 from S3
         CustomErrorResponses:
           - ErrorCode: 403
             ResponseCode: 200
@@ -331,7 +331,7 @@ Resources:
           Value: awsquote-frontend-cf
 
   # ==========================================================================
-  # 5. S3 — Access logs bucket (CloudFront + ALB)
+  # 5. S3 - Access logs bucket (CloudFront + ALB)
   # ==========================================================================
   LogsBucket:
     Type: AWS::S3::Bucket
@@ -370,7 +370,7 @@ Resources:
   # 6. Security Groups
   # ==========================================================================
 
-  # ALB — accepts HTTPS from the internet
+  # ALB - accepts HTTPS from the internet
   AlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -398,11 +398,11 @@ Resources:
         - Key: Name
           Value: aws-pricing-chat-alb-sg
 
-  # ECS tasks — only accept traffic from the ALB
+  # ECS tasks - only accept traffic from the ALB
   EcsSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: ECS tasks — allow traffic from ALB only
+      GroupDescription: ECS tasks - allow traffic from ALB only
       VpcId: !Ref Vpc
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -485,10 +485,10 @@ Resources:
           TargetGroupArn: !Ref AlbTargetGroup
 
   # ==========================================================================
-  # 8. IAM — ECS Task roles
+  # 8. IAM - ECS Task roles
   # ==========================================================================
 
-  # Execution role — used by ECS agent to pull image and fetch secrets
+  # Execution role - used by ECS agent to pull image and fetch secrets
   EcsTaskExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -513,7 +513,7 @@ Resources:
                   - ssm:GetParameter
                 Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pricing-chat/*'
 
-  # Task role — permissions the application code itself needs at runtime
+  # Task role - permissions the application code itself needs at runtime
   EcsTaskRole:
     Type: AWS::IAM::Role
     Properties:
@@ -530,13 +530,13 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              # Bedrock — used by @anthropic-ai/bedrock-sdk
+              # Bedrock - used by @anthropic-ai/bedrock-sdk
               - Effect: Allow
                 Action:
                   - bedrock:InvokeModel
                   - bedrock:InvokeModelWithResponseStream
                 Resource: '*'
-              # AWS Pricing API — used by aws-pricing-mcp-server
+              # AWS Pricing API - used by aws-pricing-mcp-server
               - Effect: Allow
                 Action:
                   - pricing:DescribeServices
@@ -660,7 +660,7 @@ Resources:
           Value: aws-pricing-chat-backend
 
   # ==========================================================================
-  # 13. DNS — managed externally in Cloudflare
+  # 13. DNS - managed externally in Cloudflare
   # ==========================================================================
   # No Route 53 resources. After deploying this stack, add the following
   # records in Cloudflare (see Outputs for the exact values):
@@ -681,28 +681,28 @@ Resources:
 # ---------------------------------------------------------------------------
 Outputs:
 
-  # ── Cloudflare DNS — add these records after deploying ───────────────────
+  # ── Cloudflare DNS - add these records after deploying ───────────────────
   CloudflareCnameApex:
     Description: >
-      Cloudflare DNS — awsquote.com and www.awsquote.com:
+      Cloudflare DNS - awsquote.com and www.awsquote.com:
       Type=CNAME, Target=this value, Proxy=ON (orange cloud)
     Value: !GetAtt FrontendDistribution.DomainName
 
   CloudflareCnameApi:
     Description: >
-      Cloudflare DNS — api.awsquote.com:
+      Cloudflare DNS - api.awsquote.com:
       Type=CNAME, Target=this value, Proxy=OFF (grey cloud / DNS-only)
     Value: !GetAtt Alb.DNSName
 
   # ── Frontend deployment ───────────────────────────────────────────────────
   FrontendBucketName:
-    Description: S3 bucket — sync your Vite build output here
+    Description: S3 bucket - sync your Vite build output here
     Value: !Ref FrontendBucket
     Export:
       Name: !Sub '${AWS::StackName}-FrontendBucket'
 
   CloudFrontDistributionId:
-    Description: CloudFront distribution ID — use for cache invalidation after each frontend deploy
+    Description: CloudFront distribution ID - use for cache invalidation after each frontend deploy
     Value: !Ref FrontendDistribution
     Export:
       Name: !Sub '${AWS::StackName}-CloudFrontDistributionId'
