@@ -1,0 +1,236 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  GitHub Actions OIDC setup for aws-pricing-chat.
+  Creates IAM roles that GitHub Actions can assume via OIDC for deploying
+  the main infrastructure stack, pushing to ECR, and deploying frontend.
+
+Parameters:
+  GitHubOrg:
+    Type: String
+    Default: starcub
+    Description: GitHub organization or username
+
+  RepositoryName:
+    Type: String
+    Default: aws-pricing-chat-private
+    Description: GitHub repository name
+
+  MainStackName:
+    Type: String
+    Default: aws-pricing-chat
+    Description: Name of the main CloudFormation stack
+
+Resources:
+
+  # ==========================================================================
+  # 1. GitHub OIDC Provider
+  # ==========================================================================
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - d89e3bd43d5d909b47a189773927ec9692f6d97a
+        - 6937fd8a27f2f432e5b8a9e4d5d5e5d5d5d5d5d5  # GitHub's 2023 thumbprint
+
+  # ==========================================================================
+  # 2. Role for deploying CloudFormation stacks
+  # ==========================================================================
+  CloudFormationDeployerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: github-actions-cfn-deployer
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${RepositoryName}:*
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/CloudFormationFullAccess
+      Policies:
+        - PolicyName: DeployInfrastructure
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # CloudFormation needs to create all resources in the main stack
+              - Effect: Allow
+                Action: '*'
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: ap-southeast-2
+              # Also allow us-east-1 for ACM certificate operations (CloudFront requirement)
+              - Effect: Allow
+                Action:
+                  - acm:DescribeCertificate
+                  - acm:GetCertificate
+                  - acm:ListCertificates
+                Resource: '*'
+
+  # ==========================================================================
+  # 3. Role for ECR push (backend container images)
+  # ==========================================================================
+  EcrPushRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: github-actions-ecr-push
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${RepositoryName}:*
+      Policies:
+        - PolicyName: EcrPush
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                  - ecr:PutImage
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                Resource: !Sub arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/aws-pricing-chat-backend
+
+  # ==========================================================================
+  # 4. Role for frontend deployment (S3 sync + CloudFront invalidation)
+  # ==========================================================================
+  FrontendDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: github-actions-frontend-deploy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${RepositoryName}:*
+      Policies:
+        - PolicyName: FrontendDeploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # S3 bucket access (bucket name is exported from main stack)
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub arn:aws:s3:::awsquote-frontend-${AWS::AccountId}
+                  - !Sub arn:aws:s3:::awsquote-frontend-${AWS::AccountId}/*
+              # CloudFront invalidation
+              - Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                  - cloudfront:GetInvalidation
+                Resource: '*'
+              # Read CloudFormation exports to get bucket name and distribution ID
+              - Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:ListExports
+                Resource: '*'
+
+  # ==========================================================================
+  # 5. Role for ECS deployment (force new deployment after ECR push)
+  # ==========================================================================
+  EcsDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: github-actions-ecs-deploy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/${RepositoryName}:*
+      Policies:
+        - PolicyName: EcsDeploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecs:UpdateService
+                  - ecs:DescribeServices
+                  - ecs:DescribeTaskDefinition
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+
+Outputs:
+  GitHubOidcProviderArn:
+    Description: ARN of the GitHub OIDC provider
+    Value: !Ref GitHubOidcProvider
+
+  CloudFormationDeployerRoleArn:
+    Description: Role ARN for CloudFormation deployments
+    Value: !GetAtt CloudFormationDeployerRole.Arn
+
+  EcrPushRoleArn:
+    Description: Role ARN for ECR push operations
+    Value: !GetAtt EcrPushRole.Arn
+
+  FrontendDeployRoleArn:
+    Description: Role ARN for frontend S3/CloudFront deployments
+    Value: !GetAtt FrontendDeployRole.Arn
+
+  EcsDeployRoleArn:
+    Description: Role ARN for ECS service deployments
+    Value: !GetAtt EcsDeployRole.Arn
+
+  ConfigureGitHubSecrets:
+    Description: |
+      Add these secrets to your GitHub repository (Settings > Secrets and variables > Actions):
+      
+      AWS_CFN_DEPLOYER_ROLE_ARN = <CloudFormationDeployerRoleArn>
+      AWS_ECR_PUSH_ROLE_ARN = <EcrPushRoleArn>
+      AWS_FRONTEND_DEPLOY_ROLE_ARN = <FrontendDeployRoleArn>
+      AWS_ECS_DEPLOY_ROLE_ARN = <EcsDeployRoleArn>
+      
+      And these repository variables (Settings > Secrets and variables > Actions > Variables):
+      
+      AWS_REGION = ap-southeast-2
+      CLOUDFRONT_CERTIFICATE_ARN = <your us-east-1 ACM cert for awsquote.com>
+      ALB_CERTIFICATE_ARN = <your ap-southeast-2 ACM cert for api.awsquote.com>
+      SENSENOVA_API_KEY = <your API key as a secret>
+    Value: See description above

@@ -1,0 +1,81 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'infra/Dockerfile.backend'
+      - '.github/workflows/deploy-backend.yaml'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (ECR)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker buildx build \
+            --file infra/Dockerfile.backend \
+            --tag $ECR_REGISTRY/aws-pricing-chat-backend:$IMAGE_TAG \
+            --tag $ECR_REGISTRY/aws-pricing-chat-backend:latest \
+            --push \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            .
+
+          echo "image_uri=$ECR_REGISTRY/aws-pricing-chat-backend:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS credentials (ECS)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ECS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Update ECS service
+        run: |
+          aws ecs update-service \
+            --cluster aws-pricing-chat \
+            --service aws-pricing-chat-backend \
+            --force-new-deployment \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Wait for ECS service stability
+        run: |
+          aws ecs wait services-stable \
+            --cluster aws-pricing-chat \
+            --services aws-pricing-chat-backend \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Deployment summary
+        run: |
+          echo "### Backend Deployment Complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Image**: \`${{ steps.login-ecr.outputs.registry }}/aws-pricing-chat-backend:${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Service**: aws-pricing-chat-backend" >> $GITHUB_STEP_SUMMARY
+          echo "- **Cluster**: aws-pricing-chat" >> $GITHUB_STEP_SUMMARY

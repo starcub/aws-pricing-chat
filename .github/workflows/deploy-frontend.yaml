@@ -1,0 +1,91 @@
+name: Deploy Frontend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/deploy-frontend.yaml'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_FRONTEND_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Get stack outputs
+        id: stack-outputs
+        run: |
+          BUCKET_NAME=$(aws cloudformation describe-stacks \
+            --stack-name aws-pricing-chat \
+            --query "Stacks[0].Outputs[?OutputKey=='FrontendBucketName'].OutputValue" \
+            --output text \
+            --region ${{ vars.AWS_REGION }})
+          
+          DISTRIBUTION_ID=$(aws cloudformation describe-stacks \
+            --stack-name aws-pricing-chat \
+            --query "Stacks[0].Outputs[?OutputKey=='CloudFrontDistributionId'].OutputValue" \
+            --output text \
+            --region ${{ vars.AWS_REGION }})
+          
+          echo "bucket_name=$BUCKET_NAME" >> $GITHUB_OUTPUT
+          echo "distribution_id=$DISTRIBUTION_ID" >> $GITHUB_OUTPUT
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://api.awsquote.com
+        run: npm run build
+
+      - name: Sync to S3
+        env:
+          BUCKET_NAME: ${{ steps.stack-outputs.outputs.bucket_name }}
+        run: |
+          aws s3 sync frontend/dist/ s3://$BUCKET_NAME/ \
+            --delete \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Invalidate CloudFront
+        env:
+          DISTRIBUTION_ID: ${{ steps.stack-outputs.outputs.distribution_id }}
+        run: |
+          INVALIDATION_ID=$(aws cloudfront create-invalidation \
+            --distribution-id $DISTRIBUTION_ID \
+            --paths "/*" \
+            --query "Invalidation.Id" \
+            --output text)
+          
+          echo "invalidation_id=$INVALIDATION_ID" >> $GITHUB_OUTPUT
+
+      - name: Deployment summary
+        run: |
+          echo "### Frontend Deployment Complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **S3 Bucket**: \`${{ steps.stack-outputs.outputs.bucket_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **CloudFront Distribution**: \`${{ steps.stack-outputs.outputs.distribution_id }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Invalidation ID**: \`${{ steps.stack-outputs.outputs.invalidation_id }}\`" >> $GITHUB_STEP_SUMMARY
