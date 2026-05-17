@@ -18,7 +18,7 @@ function AwsLogo() {
 
 const EXAMPLE_PROMPTS = [
   'Create an estimate for 5x t3.medium EC2 in us-east-1',
-  'Create an estimate for Serverless API with Lambda + API Gateway',
+  'Create a cost estimate for a serverless API with 1M requests/month in Singapore',
   'What is the cost for RDS PostgreSQL db.r6g.large, Multi-AZ in Sydney'
 ];
 
@@ -75,12 +75,12 @@ function App() {
   return (
     <div className="app">
       <header className="app__header">
-        <div className="app__header-left">
+        <a href="/" className="app__header-left">
           <AwsLogo />
           <h1 className="app__title">
             AWS <span>Pricing</span> Chat
           </h1>
-        </div>
+        </a>
         <button
           type="button"
           className="app__reset"
