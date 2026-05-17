@@ -18,9 +18,8 @@ function AwsLogo() {
 
 const EXAMPLE_PROMPTS = [
   'Create an estimate for 5x t3.medium EC2 in us-east-1',
-  'Serverless API with Lambda + API Gateway',
-  'RDS PostgreSQL db.r6g.large, Multi-AZ',
-  'S3 + CloudFront for static website',
+  'Create an estimate for Serverless API with Lambda + API Gateway',
+  'What is the cost for RDS PostgreSQL db.r6g.large, Multi-AZ in Sydney'
 ];
 
 function App() {

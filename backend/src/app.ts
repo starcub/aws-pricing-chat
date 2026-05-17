@@ -12,8 +12,22 @@ import { mcpManager } from './MCPManager';
 
 const app = express();
 
-const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
-app.use(cors({ origin: frontendOrigin }));
+// Support multiple CORS origins (comma-separated or single value)
+const frontendOriginEnv = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
+const allowedOrigins = frontendOriginEnv.split(',').map((o) => o.trim());
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps, curl, or same-origin requests)
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
+  }),
+);
 app.use(express.json({ limit: '50mb' }));
 
 app.use('/api/chat', chatRouter);
