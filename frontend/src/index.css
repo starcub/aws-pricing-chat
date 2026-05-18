@@ -101,6 +101,24 @@ body {
   color: var(--aws-orange);
 }
 
+.app__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.app__how-it-works {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--gray-300);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.app__how-it-works:hover {
+  color: var(--aws-orange);
+}
+
 .app__reset {
   display: flex;
   align-items: center;

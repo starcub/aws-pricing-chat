@@ -81,20 +81,25 @@ function App() {
             AWS <span>Pricing</span> Chat
           </h1>
         </a>
-        <button
-          type="button"
-          className="app__reset"
-          onClick={handleReset}
-          disabled={isLoading}
-          aria-label="Start a new conversation"
-          title="Start a new conversation"
-        >
-          {/* Refresh / new-chat icon */}
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }}>
-            <path d="M13.65 2.35A8 8 0 1 0 15 8h-1.5a6.5 6.5 0 1 1-1.1-3.6L10 6h5V1l-1.35 1.35z"/>
-          </svg>
-          New Chat
-        </button>
+        <div className="app__header-actions">
+          <a href="/how-it-works" className="app__how-it-works">
+            How it Works
+          </a>
+          <button
+            type="button"
+            className="app__reset"
+            onClick={handleReset}
+            disabled={isLoading}
+            aria-label="Start a new conversation"
+            title="Start a new conversation"
+          >
+            {/* Refresh / new-chat icon */}
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }}>
+              <path d="M13.65 2.35A8 8 0 1 0 15 8h-1.5a6.5 6.5 0 1 1-1.1-3.6L10 6h5V1l-1.35 1.35z"/>
+            </svg>
+            New Chat
+          </button>
+        </div>
       </header>
 
       {isEmpty ? (
