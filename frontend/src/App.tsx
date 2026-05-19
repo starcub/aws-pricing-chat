@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { Message, AttachmentMeta } from './types';
 import { MessageThread } from './components/MessageThread';
 import { InputBar } from './components/InputBar';
@@ -26,6 +27,7 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [inputText, setInputText] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   async function handleSubmit(text: string, files: File[]) {
     setInputText('');
@@ -75,31 +77,57 @@ function App() {
   return (
     <div className="app">
       <header className="app__header">
-        <a href="/" className="app__header-left">
-          <AwsLogo />
-          <h1 className="app__title">
-            AWS <span>Pricing</span> Chat
-          </h1>
-        </a>
-        <div className="app__header-actions">
-          <a href="/how-it-works" className="app__how-it-works">
-            How it Works
-          </a>
+        <div className="app__header-left">
           <button
             type="button"
-            className="app__reset"
-            onClick={handleReset}
-            disabled={isLoading}
-            aria-label="Start a new conversation"
-            title="Start a new conversation"
+            className={`app__hamburger ${menuOpen ? 'app__hamburger--open' : ''}`}
+            onClick={() => setMenuOpen(!menuOpen)}
+            aria-label="Toggle menu"
+            aria-expanded={menuOpen}
           >
-            {/* Refresh / new-chat icon */}
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }}>
-              <path d="M13.65 2.35A8 8 0 1 0 15 8h-1.5a6.5 6.5 0 1 1-1.1-3.6L10 6h5V1l-1.35 1.35z"/>
-            </svg>
-            New Chat
+            <span className="app__hamburger-icon">
+              <span></span>
+              <span></span>
+              <span></span>
+            </span>
+            {menuOpen && (
+              <nav className={`app__menu ${menuOpen ? 'app__menu--open' : ''}`}>
+                <Link to="/how-it-works" className="app__menu-link" onClick={() => setMenuOpen(false)}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 13A6 6 0 118 2a6 6 0 010 12zM7 4h2v5H7V4zm0 6h2v2H7v-2z"/>
+                  </svg>
+                  How it Works
+                </Link>
+                <Link to="/about" className="app__menu-link" onClick={() => setMenuOpen(false)}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 13A6 6 0 118 2a6 6 0 010 12zM7 4h2v5H7V4zm0 6h2v2H7v-2z"/>
+                  </svg>
+                  About
+                </Link>
+              </nav>
+            )}
           </button>
+          <a href="/" className="app__header-logo">
+            <AwsLogo />
+            <h1 className="app__title">
+              AWS <span>Pricing</span> Chat
+            </h1>
+          </a>
         </div>
+        <button
+          type="button"
+          className="app__reset"
+          onClick={handleReset}
+          disabled={isLoading}
+          aria-label="Start a new conversation"
+          title="Start a new conversation"
+        >
+          {/* Refresh / new-chat icon */}
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }}>
+            <path d="M13.65 2.35A8 8 0 1 0 15 8h-1.5a6.5 6.5 0 1 1-1.1-3.6L10 6h5V1l-1.35 1.35z"/>
+          </svg>
+          New Chat
+        </button>
       </header>
 
       {isEmpty ? (

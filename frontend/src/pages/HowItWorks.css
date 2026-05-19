@@ -9,6 +9,9 @@
 }
 
 .how-it-works__header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
   background: var(--aws-squid-ink);
   padding: 1rem 1.5rem;
   display: flex;
@@ -44,6 +47,7 @@
   max-width: 800px;
   margin: 0 auto;
   padding: 2rem 1.5rem;
+  overflow-y: auto;
 }
 
 .how-it-works__content section {
@@ -253,4 +257,30 @@
   .how-it-works__features {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+/* About page specific styles */
+.about__links {
+  list-style: none;
+  padding: 0;
+}
+
+.about__links li {
+  padding: 0.5rem 0;
+}
+
+.about__links a {
+  color: var(--aws-orange-dark);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 500;
+}
+
+.about__links a:hover {
+  color: var(--aws-squid-ink);
+}
+
+.about__links a::after {
+  content: " ↗";
+  font-size: 0.8em;
 }
