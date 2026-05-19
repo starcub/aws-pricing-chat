@@ -50,9 +50,9 @@ function HowItWorks() {
         <section>
           <h2>🤖 Powered by AI + Live AWS Data</h2>
           <p>
-            The assistant uses Claude (via Amazon Bedrock) combined with the official
-            AWS Pricing API through MCP (Model Context Protocol) servers to provide
-            accurate, up-to-date pricing.
+            The assistant uses Claude (via Amazon Bedrock) combined with MCP
+            (Model Context Protocol) servers that call the official AWS Pricing API
+            to provide accurate, up-to-date pricing.
           </p>
           <div className="how-it-works__architecture">
             <div className="how-it-works__flow">
@@ -67,8 +67,8 @@ function HowItWorks() {
               </div>
               <div className="how-it-works__arrow">→</div>
               <div className="how-it-works__node how-it-works__node--mcp">
-                <span>AWS Pricing API</span>
-                <small>Real-time pricing</small>
+                <span>MCP Pricing Servers</span>
+                <small>Real-time AWS Pricing API</small>
               </div>
               <div className="how-it-works__arrow">→</div>
               <div className="how-it-works__node how-it-works__node--result">
@@ -110,7 +110,7 @@ function HowItWorks() {
           <p>
             Your conversations are processed securely. Files and messages are not stored
             permanently — each session is ephemeral and cleared when you start a new chat.
-            Pricing queries are made directly to AWS's public pricing API.
+            Pricing queries are made via MCP servers that call AWS's public pricing API.
           </p>
         </section>
 
@@ -123,7 +123,7 @@ function HowItWorks() {
             <li><strong>Frontend:</strong> React + TypeScript, hosted on S3 + CloudFront</li>
             <li><strong>Backend:</strong> Node.js on ECS Fargate</li>
             <li><strong>AI:</strong> Claude 3.5 via Amazon Bedrock</li>
-            <li><strong>Pricing:</strong> AWS Pricing API via MCP servers</li>
+            <li><strong>Pricing:</strong> MCP servers → AWS Pricing API</li>
             <li><strong>Region:</strong> Deployed in ap-southeast-2 (Sydney)</li>
           </ul>
         </section>

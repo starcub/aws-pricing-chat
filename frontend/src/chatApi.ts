@@ -65,16 +65,20 @@ async function fileToPayload(file: File): Promise<FilePayload> {
  *
  * @param message - The user's text message.
  * @param files   - Zero or more File objects to attach.
+ * @param bedrockApiKey - Optional Bedrock API key to use Claude Sonnet 4.6 via Bedrock instead of the default SenseNova model.
  * @returns The assistant's response text.
  * @throws Error with the `error` field from the response body on non-2xx responses.
  */
-export async function sendMessage(message: string, files: File[]): Promise<string> {
+export async function sendMessage(message: string, files: File[], bedrockApiKey?: string): Promise<string> {
   const attachments: FilePayload[] = await Promise.all(files.map(fileToPayload));
 
-  const requestBody = {
+  const requestBody: Record<string, unknown> = {
     message,
     ...(attachments.length > 0 ? { attachments } : {}),
   };
+  if (bedrockApiKey) {
+    requestBody.bedrockApiKey = bedrockApiKey;
+  }
 
   const response = await fetch(`${API_BASE}/api/chat`, {
     method: 'POST',

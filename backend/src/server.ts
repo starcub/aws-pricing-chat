@@ -30,11 +30,11 @@ import { app } from './app.js';
 // ---------------------------------------------------------------------------
 
 if (!process.env.SENSENOVA_API_KEY) {
-  console.error(
-    '[server] FATAL: SENSENOVA_API_KEY environment variable is not set. ' +
-      'Set it in your .env file or shell environment before starting the server.',
+  console.warn(
+    '[server] WARNING: SENSENOVA_API_KEY is not set. ' +
+      'The default SenseNova model will not be available. ' +
+      'Use the Bedrock API key input in the UI to use Claude Sonnet 4.6 via Bedrock instead.',
   );
-  process.exit(1);
 }
 
 // ---------------------------------------------------------------------------

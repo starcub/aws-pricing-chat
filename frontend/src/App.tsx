@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import type { Message, AttachmentMeta } from './types';
 import { MessageThread } from './components/MessageThread';
@@ -24,10 +24,26 @@ const EXAMPLE_PROMPTS = [
 ];
 
 function App() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try {
+      const saved = sessionStorage.getItem('chat:messages');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [inputText, setInputText] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bedrockApiKey, setBedrockApiKey] = useState(() => {
+    try { return sessionStorage.getItem('chat:bedrockKey') ?? ''; } catch { return ''; }
+  });
+
+  useEffect(() => {
+    sessionStorage.setItem('chat:messages', JSON.stringify(messages));
+  }, [messages]);
+
+  useEffect(() => {
+    sessionStorage.setItem('chat:bedrockKey', bedrockApiKey);
+  }, [bedrockApiKey]);
 
   async function handleSubmit(text: string, files: File[]) {
     setInputText('');
@@ -46,7 +62,7 @@ function App() {
     setIsLoading(true);
 
     try {
-      const responseText = await sendMessage(text, files);
+      const responseText = await sendMessage(text, files, bedrockApiKey);
       setMessages((prev) => [
         ...prev,
         { id: crypto.randomUUID(), role: 'assistant', content: responseText },
@@ -70,6 +86,7 @@ function App() {
     }
     setMessages([]);
     setInputText('');
+    sessionStorage.removeItem('chat:messages');
   }
 
   const isEmpty = messages.length === 0;
@@ -129,6 +146,26 @@ function App() {
           New Chat
         </button>
       </header>
+
+      <div className="app__bedrock-bar">
+        <label className="app__bedrock-label">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 1a7 7 0 100 14A7 7 0 008 1zM7 4h2v5H7V4zm0 6h2v2H7v-2z"/>
+          </svg>
+          Bedrock API Key
+        </label>
+        <input
+          type="password"
+          className="app__bedrock-input"
+          value={bedrockApiKey}
+          onChange={(e) => setBedrockApiKey(e.target.value)}
+          placeholder="Enter your Bedrock API Key to use Claude Sonnet 4.6. Leave empty to use default free model."
+          aria-label="Bedrock API Key"
+        />
+        {bedrockApiKey && (
+          <span className="app__bedrock-active">Using Claude Sonnet 4.6 via Bedrock</span>
+        )}
+      </div>
 
       {isEmpty ? (
         <div className="app__welcome">

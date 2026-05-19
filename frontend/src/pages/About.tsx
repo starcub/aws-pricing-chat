@@ -15,16 +15,7 @@ function About() {
 
       <main className="how-it-works__content">
         <section>
-          <h2>🎯 Our Mission</h2>
-          <p>
-            AWS Pricing Chat makes cloud cost estimation accessible to everyone.
-            We believe understanding AWS costs shouldn't require navigating complex
-            pricing pages or being a cloud economics expert.
-          </p>
-        </section>
-
-        <section>
-          <h2>💡 Why We Built This</h2>
+          <h2>💡 Why I Built This</h2>
           <p>
             AWS offers over 200 services with pricing that varies by region, instance type,
             storage options, and usage patterns. Traditional pricing calculators are powerful
@@ -52,43 +43,19 @@ function About() {
           </ul>
           <p>
             Always verify estimates in the official 
-            <a href="https://calculator.aws" target="_blank" rel="noopener noreferrer">
-              AWS Pricing Calculator
+             <a href="https://calculator.aws" target="_blank" rel="noopener noreferrer">
+               AWS Pricing Calculator
             </a> before making architectural decisions.
           </p>
         </section>
 
         <section>
-          <h2>🔗 Links</h2>
-          <ul className="about__links">
-            <li>
-              <a href="https://aws.amazon.com/pricing/" target="_blank" rel="noopener noreferrer">
-                AWS Pricing Overview
-              </a>
-            </li>
-            <li>
-              <a href="https://calculator.aws" target="_blank" rel="noopener noreferrer">
-                AWS Pricing Calculator
-              </a>
-            </li>
-            <li>
-              <a href="https://aws.amazon.com/blogs/aws/" target="_blank" rel="noopener noreferrer">
-                AWS Blog
-              </a>
-            </li>
-          </ul>
-        </section>
-
-        <section>
           <h2>📧 Contact</h2>
           <p>
-            Questions, feedback, or feature requests? We'd love to hear from you.
+            Questions, feedback, or feature requests? I'd love to hear from you.
           </p>
           <p>
-            This is an independent project. For official AWS support, please visit
-            <a href="https://aws.amazon.com/support/" target="_blank" rel="noopener noreferrer">
-              AWS Support
-            </a>.
+            Please contact <a href="mailto:hello@awsquote.com">hello@awsquote.com</a>
           </p>
         </section>
       </main>

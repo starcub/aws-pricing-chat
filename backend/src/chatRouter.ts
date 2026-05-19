@@ -68,7 +68,7 @@ function attachmentToContentBlock(attachment: FilePayload): ContentBlock {
  * Requirements: 4.1, 4.2, 4.3, 4.4, 4.5
  */
 chatRouter.post('/', async (req, res) => {
-  const { message, attachments = [] } = req.body as ChatRequest;
+  const { message, attachments = [], bedrockApiKey } = req.body as ChatRequest;
 
   // Build the user content block array: text block first, then attachment blocks.
   const textBlock: ContentBlock = { type: 'text', text: message };
@@ -82,7 +82,7 @@ chatRouter.post('/', async (req, res) => {
   try {
     // Run the Claude orchestration loop with the full conversation history.
     // Requirement 4.2: backend SHALL forward conversation history and file content to Claude API.
-    const assistantText = await run(sessionStore.getAll());
+    const assistantText = await run(sessionStore.getAll(), bedrockApiKey);
 
     // Append the assistant response to the session history.
     // Requirement 4.3: backend SHALL append each assistant response to the history.
@@ -93,6 +93,7 @@ chatRouter.post('/', async (req, res) => {
   } catch (err: unknown) {
     // Requirement 4.5: if the Claude API returns an error, return an HTTP error response.
     const errorMessage = err instanceof Error ? err.message : String(err);
+    console.error(`[chatRouter] Error (provider: ${bedrockApiKey ? 'Bedrock' : 'SenseNova'}):`, errorMessage);
     res.status(502).json({ error: errorMessage });
   }
 });

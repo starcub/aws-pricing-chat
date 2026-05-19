@@ -9,10 +9,12 @@
  */
 
 import OpenAI from 'openai';
+import { AnthropicBedrock } from '@anthropic-ai/bedrock-sdk';
 import type { ClaudeMessage, ToolUseBlock, ToolResultBlock, ImageBlock, DocumentBlock } from './types.js';
 import { mcpManager } from './MCPManager.js';
 
-const MODEL_ID = 'sensenova-6.7-flash-lite';
+const SENSENOVA_MODEL_ID = 'sensenova-6.7-flash-lite';
+const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
 
 // Lazy client — initialized on first call so dotenv has loaded by then.
 let _client: OpenAI | null = null;
@@ -158,19 +160,181 @@ function buildTools(): OAITool[] {
   }));
 }
 
+// ---------------------------------------------------------------------------
+// Bedrock / Anthropic helpers
+// ---------------------------------------------------------------------------
+
+type AnthropicContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string } }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
+
+type AnthropicMessageParam = {
+  role: 'user' | 'assistant';
+  content: string | AnthropicContentBlock[];
+};
+
+type AnthropicTool = {
+  name: string;
+  description?: string;
+  input_schema: Record<string, unknown>;
+};
+
+function toAnthropicMessages(messages: ClaudeMessage[]): AnthropicMessageParam[] {
+  const result: AnthropicMessageParam[] = [];
+
+  for (const msg of messages) {
+    if (typeof msg.content === 'string') {
+      result.push({ role: msg.role as 'user' | 'assistant', content: msg.content });
+      continue;
+    }
+
+    const toolResults = msg.content.filter((b: any) => b.type === 'tool_result') as ToolResultBlock[];
+    const otherBlocks = msg.content.filter((b: any) => b.type !== 'tool_result');
+
+    // Tool results → single user message with tool_result content blocks
+    if (toolResults.length > 0) {
+      result.push({
+        role: 'user',
+        content: toolResults.map((tr) => ({
+          type: 'tool_result',
+          tool_use_id: tr.tool_use_id,
+          content: tr.content,
+          ...(tr.is_error ? { is_error: true } : {}),
+        })),
+      });
+    }
+
+    if (otherBlocks.length === 0) continue;
+
+    const toolUseBlocks = otherBlocks.filter((b: any) => b.type === 'tool_use') as ToolUseBlock[];
+    const textBlocks = otherBlocks.filter((b: any) => b.type !== 'tool_use');
+
+    if (msg.role === 'assistant' && toolUseBlocks.length > 0) {
+      const content: AnthropicContentBlock[] = [];
+      for (const tb of textBlocks) {
+        if ((tb as any).text) content.push({ type: 'text', text: (tb as any).text });
+      }
+      for (const tu of toolUseBlocks) {
+        content.push({ type: 'tool_use', id: tu.id, name: tu.name, input: tu.input });
+      }
+      result.push({ role: 'assistant', content });
+    } else {
+      const content: AnthropicContentBlock[] = [];
+      for (const block of otherBlocks) {
+        const b = block as any;
+        if (b.type === 'text' && b.text) {
+          content.push({ type: 'text', text: b.text });
+        } else if (b.type === 'image') {
+          const img = b as ImageBlock;
+          content.push({
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: img.mimeType,
+              data: img.data,
+            },
+          });
+        } else if (b.type === 'document') {
+          const doc = b as DocumentBlock;
+          content.push({
+            type: 'text',
+            text: `[User attached a file: "${doc.name}" (${doc.mimeType}). Please analyze this document and extract any AWS architecture components, services, instance types, storage requirements, or other infrastructure details that can be used to create a pricing estimate. If you cannot read the file directly, ask the user to describe the key components.]`,
+          });
+        }
+      }
+      if (content.length === 0) continue;
+      result.push({ role: msg.role as 'user' | 'assistant', content });
+    }
+  }
+
+  return result;
+}
+
+function buildAnthropicTools(): AnthropicTool[] {
+  return mcpManager.getToolDefinitions().map((t) => ({
+    name: t.name,
+    description: t.description ?? '',
+    input_schema: t.input_schema as Record<string, unknown>,
+  }));
+}
+
+async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string): Promise<string> {
+  const client = new AnthropicBedrock({
+    apiKey: bedrockApiKey,
+    awsRegion: process.env.AWS_REGION || 'us-east-1',
+  });
+
+  let history = [...messages];
+  const tools = buildAnthropicTools();
+
+  while (true) {
+    const response = await client.messages.stream({
+      model: BEDROCK_MODEL_ID,
+      max_tokens: 65535,
+      messages: toAnthropicMessages(history) as any,
+      ...(tools.length > 0 ? { tools: tools as any, tool_choice: { type: 'auto' } as any } : {}),
+    }).finalMessage();
+
+    const stopReason = response.stop_reason;
+    const content = response.content;
+
+    if (stopReason === 'end_turn' || stopReason === 'max_tokens') {
+      return content.map((b: any) => b.text).filter(Boolean).join('\n');
+    }
+
+    if (stopReason === 'tool_use') {
+      const toolUseBlocks: ToolUseBlock[] = content
+        .filter((b: any) => b.type === 'tool_use')
+        .map((b: any) => ({
+          type: 'tool_use' as const,
+          id: b.id,
+          name: b.name,
+          input: b.input,
+        }));
+
+      const toolResults = await mcpManager.executeToolCalls(toolUseBlocks);
+
+      history = [
+        ...history,
+        {
+          role: 'assistant',
+          content: content.map((b: any) => {
+            if (b.type === 'text') return { type: 'text' as const, text: b.text };
+            if (b.type === 'tool_use') return { type: 'tool_use' as const, id: b.id, name: b.name, input: b.input };
+            return b;
+          }),
+        } as ClaudeMessage,
+        {
+          role: 'user',
+          content: toolResults,
+        } as ClaudeMessage,
+      ];
+      continue;
+    }
+
+    return content.map((b: any) => b.text).filter(Boolean).join('\n') || '';
+  }
+}
+
 /**
  * Run the LLM tool-call loop for the given conversation history.
  *
  * @param messages - The current conversation history (not mutated).
+ * @param bedrockApiKey - When provided, uses Bedrock Claude Sonnet 4.6 instead of the default SenseNova model.
  * @returns The final assistant text response.
  */
-export async function run(messages: ClaudeMessage[]): Promise<string> {
+export async function run(messages: ClaudeMessage[], bedrockApiKey?: string): Promise<string> {
+  if (bedrockApiKey) {
+    return runWithBedrock(messages, bedrockApiKey);
+  }
   let history = [...messages];
   const tools = buildTools();
 
   while (true) {
     const response = await getClient().chat.completions.create({
-      model: MODEL_ID,
+      model: SENSENOVA_MODEL_ID,
       messages: toOAIMessages(history),
       max_tokens: 65535,
       ...(tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),

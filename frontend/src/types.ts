@@ -22,6 +22,12 @@ export interface ChatRequest {
   attachments?: FilePayload[];
 }
 
+export interface SendMessageRequest {
+  message: string;
+  attachments?: FilePayload[];
+  bedrockApiKey?: string;
+}
+
 export interface ChatResponse {
   message: string;
 }

@@ -71,6 +71,7 @@ export interface FilePayload {
 export interface ChatRequest {
   message: string;
   attachments?: FilePayload[];
+  bedrockApiKey?: string;
 }
 
 /** Successful response body for POST /api/chat. */
