@@ -266,6 +266,10 @@ async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string):
     awsRegion: process.env.AWS_REGION || 'us-east-1',
   });
 
+  if (!bedrockApiKey || bedrockApiKey.trim().length < 20) {
+    throw new Error('Invalid Bedrock API key format. Please check your key and try again.');
+  }
+
   let history = [...messages];
   const tools = buildAnthropicTools();
 

@@ -55,4 +55,15 @@ app.get('/api/tools', (_req, res) => {
   });
 });
 
+// Global error handler — must be registered after all routes.
+// Ensures CORS headers are present even on unhandled errors so the browser
+// receives a readable error message rather than a CORS-blocked 502.
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error('[app] Unhandled error:', message);
+  if (!res.headersSent) {
+    res.status(500).json({ error: message });
+  }
+});
+
 export { app };
