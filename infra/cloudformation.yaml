@@ -603,8 +603,6 @@ Resources:
               Value: '3001'
             - Name: AWS_REGION
               Value: !Ref AWS::Region
-            - Name: USE_BEDROCK
-              Value: 'true'
             - Name: FRONTEND_ORIGIN
               Value: 'https://awsquote.com,https://www.awsquote.com'
             - Name: NODE_ENV

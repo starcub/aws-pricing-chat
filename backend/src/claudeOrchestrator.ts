@@ -14,7 +14,12 @@ import type { ClaudeMessage, ToolUseBlock, ToolResultBlock, ImageBlock, Document
 import { mcpManager } from './MCPManager.js';
 
 const SENSENOVA_MODEL_ID = 'sensenova-6.7-flash-lite';
-const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
+const BEDROCK_MODEL_ID = 'anthropic.claude-sonnet-4-6';
+
+// Bedrock bearer token keys are region-specific — use the region where the key was created.
+// Defaults to us-east-1 since that's where most Bedrock keys are generated.
+// Override with BEDROCK_REGION env var if your key is from a different region.
+const BEDROCK_REGION = process.env.BEDROCK_REGION || 'us-east-1';
 
 // Lazy client — initialized on first call so dotenv has loaded by then.
 let _client: OpenAI | null = null;
@@ -260,13 +265,10 @@ function buildAnthropicTools(): AnthropicTool[] {
   }));
 }
 
-async function runWithBedrock(messages: ClaudeMessage[]): Promise<string> {
+async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string): Promise<string> {
   const client = new AnthropicBedrock({
-    awsRegion: process.env.AWS_REGION || 'us-east-1',
-    // No apiKey — uses IAM credentials from the environment:
-    // - ECS task role (production)
-    // - AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY env vars (local dev)
-    // - ~/.aws/credentials (local dev)
+    apiKey: bedrockApiKey,   // Bedrock bearer token (AWS_BEARER_TOKEN_BEDROCK)
+    awsRegion: BEDROCK_REGION,
   });
 
   let history = [...messages];
@@ -324,19 +326,17 @@ async function runWithBedrock(messages: ClaudeMessage[]): Promise<string> {
 /**
  * Run the LLM tool-call loop for the given conversation history.
  *
- * Provider selection (in order):
- *   1. If USE_BEDROCK=true env var is set → Bedrock (uses ECS task role / local AWS creds)
- *   2. If bedrockApiKey is passed from the request → Bedrock (legacy, kept for local dev)
- *   3. Otherwise → SenseNova
+ * Provider selection:
+ *   - bedrockApiKey provided → Bedrock with Bearer token (billed to the key owner's AWS account)
+ *   - no key → SenseNova
  *
  * @param messages - The current conversation history (not mutated).
- * @param bedrockApiKey - Ignored in production (ECS uses task role). Kept for local dev compatibility.
+ * @param bedrockApiKey - Bedrock bearer token (from AWS console > Bedrock > API keys).
  * @returns The final assistant text response.
  */
 export async function run(messages: ClaudeMessage[], bedrockApiKey?: string): Promise<string> {
-  const useBedrock = process.env.USE_BEDROCK === 'true' || !!bedrockApiKey;
-  if (useBedrock) {
-    return runWithBedrock(messages);
+  if (bedrockApiKey) {
+    return runWithBedrock(messages, bedrockApiKey);
   }
   let history = [...messages];
   const tools = buildTools();
