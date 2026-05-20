@@ -16,6 +16,8 @@ const app = express();
 const frontendOriginEnv = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 const allowedOrigins = frontendOriginEnv.split(',').map((o) => o.trim());
 
+console.log('[app] CORS allowed origins:', allowedOrigins);
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -24,8 +26,12 @@ app.use(
       if (allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
+      console.warn(`[app] CORS blocked origin: ${origin}`);
       return callback(new Error(`Origin ${origin} not allowed by CORS`));
     },
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
   }),
 );
 app.use(express.json({ limit: '50mb' }));
