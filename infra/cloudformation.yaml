@@ -604,7 +604,7 @@ Resources:
             - Name: AWS_REGION
               Value: !Ref AWS::Region
             - Name: FRONTEND_ORIGIN
-              Value: 'https://awsquote.com,https://www.awsquote.com'
+              Value: 'https://awsquote.com,https://api.awsquote.com'
             - Name: NODE_ENV
               Value: production
           Secrets:
