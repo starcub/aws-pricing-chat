@@ -14,12 +14,7 @@ import type { ClaudeMessage, ToolUseBlock, ToolResultBlock, ImageBlock, Document
 import { mcpManager } from './MCPManager.js';
 
 const SENSENOVA_MODEL_ID = 'sensenova-6.7-flash-lite';
-const BEDROCK_MODEL_ID = 'anthropic.claude-sonnet-4-6';
-
-// Bedrock bearer token keys are region-specific — use the region where the key was created.
-// Defaults to us-east-1 since that's where most Bedrock keys are generated.
-// Override with BEDROCK_REGION env var if your key is from a different region.
-const BEDROCK_REGION = process.env.BEDROCK_REGION || 'us-east-1';
+const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
 
 // Lazy client — initialized on first call so dotenv has loaded by then.
 let _client: OpenAI | null = null;
@@ -267,8 +262,8 @@ function buildAnthropicTools(): AnthropicTool[] {
 
 async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string): Promise<string> {
   const client = new AnthropicBedrock({
-    apiKey: bedrockApiKey,   // Bedrock bearer token (AWS_BEARER_TOKEN_BEDROCK)
-    awsRegion: BEDROCK_REGION,
+    apiKey: bedrockApiKey,
+    awsRegion: process.env.AWS_REGION || 'us-east-1',
   });
 
   let history = [...messages];
@@ -326,12 +321,8 @@ async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string):
 /**
  * Run the LLM tool-call loop for the given conversation history.
  *
- * Provider selection:
- *   - bedrockApiKey provided → Bedrock with Bearer token (billed to the key owner's AWS account)
- *   - no key → SenseNova
- *
  * @param messages - The current conversation history (not mutated).
- * @param bedrockApiKey - Bedrock bearer token (from AWS console > Bedrock > API keys).
+ * @param bedrockApiKey - When provided, uses Bedrock Claude Sonnet 4.6 instead of the default SenseNova model.
  * @returns The final assistant text response.
  */
 export async function run(messages: ClaudeMessage[], bedrockApiKey?: string): Promise<string> {
