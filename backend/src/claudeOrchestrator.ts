@@ -260,10 +260,13 @@ function buildAnthropicTools(): AnthropicTool[] {
   }));
 }
 
-async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string): Promise<string> {
+async function runWithBedrock(messages: ClaudeMessage[]): Promise<string> {
   const client = new AnthropicBedrock({
-    apiKey: bedrockApiKey,
     awsRegion: process.env.AWS_REGION || 'us-east-1',
+    // No apiKey — uses IAM credentials from the environment:
+    // - ECS task role (production)
+    // - AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY env vars (local dev)
+    // - ~/.aws/credentials (local dev)
   });
 
   let history = [...messages];
@@ -321,13 +324,19 @@ async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string):
 /**
  * Run the LLM tool-call loop for the given conversation history.
  *
+ * Provider selection (in order):
+ *   1. If USE_BEDROCK=true env var is set → Bedrock (uses ECS task role / local AWS creds)
+ *   2. If bedrockApiKey is passed from the request → Bedrock (legacy, kept for local dev)
+ *   3. Otherwise → SenseNova
+ *
  * @param messages - The current conversation history (not mutated).
- * @param bedrockApiKey - When provided, uses Bedrock Claude Sonnet 4.6 instead of the default SenseNova model.
+ * @param bedrockApiKey - Ignored in production (ECS uses task role). Kept for local dev compatibility.
  * @returns The final assistant text response.
  */
 export async function run(messages: ClaudeMessage[], bedrockApiKey?: string): Promise<string> {
-  if (bedrockApiKey) {
-    return runWithBedrock(messages, bedrockApiKey);
+  const useBedrock = process.env.USE_BEDROCK === 'true' || !!bedrockApiKey;
+  if (useBedrock) {
+    return runWithBedrock(messages);
   }
   let history = [...messages];
   const tools = buildTools();
