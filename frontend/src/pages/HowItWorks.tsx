@@ -62,13 +62,20 @@ function HowItWorks() {
               </div>
               <div className="how-it-works__arrow">→</div>
               <div className="how-it-works__node how-it-works__node--claude">
-                <span>Claude (Bedrock)</span>
+                <span>LLM</span>
                 <small>Understands & plans</small>
               </div>
               <div className="how-it-works__arrow">→</div>
-              <div className="how-it-works__node how-it-works__node--mcp">
-                <span>MCP Pricing Servers</span>
-                <small>Real-time AWS Pricing API</small>
+              <div className="how-it-works__mcp-group">
+                <div className="how-it-works__node how-it-works__node--mcp">
+                  <span>AWS Pricing API</span>
+                  <small>Real-time pricing data</small>
+                </div>
+                <div className="how-it-works__mcp-divider" />
+                <div className="how-it-works__node how-it-works__node--mcp">
+                  <span>Pricing Calculator</span>
+                  <small>Shareable estimates</small>
+                </div>
               </div>
               <div className="how-it-works__arrow">→</div>
               <div className="how-it-works__node how-it-works__node--result">

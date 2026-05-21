@@ -156,6 +156,19 @@
   border: 1px solid var(--aws-orange);
 }
 
+.how-it-works__mcp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.how-it-works__mcp-divider {
+  height: 1px;
+  background: var(--aws-orange);
+  opacity: 0.3;
+  margin: 0 0.5rem;
+}
+
 .how-it-works__node--result {
   background: #dcfce7;
   border: 1px solid #86efac;
