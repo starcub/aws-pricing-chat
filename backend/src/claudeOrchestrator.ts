@@ -14,7 +14,15 @@ import type { ClaudeMessage, ToolUseBlock, ToolResultBlock, ImageBlock, Document
 import { mcpManager } from './MCPManager.js';
 
 const SENSENOVA_MODEL_ID = 'sensenova-6.7-flash-lite';
-const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
+
+// Cross-region inference profile ID.
+// The prefix must match the AWS region where the ECS task runs:
+//   us.  → us-east-1 / us-west-2
+//   eu.  → eu-west-1 etc.
+//   ap.  → ap-southeast-2 etc.
+// Using ap. here because ECS runs in ap-southeast-2.
+// Locally (us-east-1) the us. prefix works, which is why it passed local testing.
+const BEDROCK_MODEL_ID = 'ap.anthropic.claude-sonnet-4-5';
 
 // Lazy client — initialized on first call so dotenv has loaded by then.
 let _client: OpenAI | null = null;
@@ -261,25 +269,33 @@ function buildAnthropicTools(): AnthropicTool[] {
 }
 
 async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string): Promise<string> {
-  const client = new AnthropicBedrock({
-    apiKey: bedrockApiKey,
-    awsRegion: process.env.AWS_REGION || 'us-east-1',
-  });
-
+  // Basic format validation before hitting the network.
   if (!bedrockApiKey || bedrockApiKey.trim().length < 20) {
     throw new Error('Invalid Bedrock API key format. Please check your key and try again.');
   }
+
+  // Use the task's AWS_REGION env var directly — the ap. model ID prefix must
+  // match the calling region. ECS runs in ap-southeast-2, so ap. is correct.
+  const awsRegion = process.env.BEDROCK_AWS_REGION || process.env.AWS_REGION || 'ap-southeast-2';
+
+  const client = new AnthropicBedrock({
+    apiKey: bedrockApiKey,
+    awsRegion,
+    // Fail fast — Cloudflare has a 100s proxy timeout; stay well under it.
+    timeout: 80_000,
+    maxRetries: 0,
+  });
 
   let history = [...messages];
   const tools = buildAnthropicTools();
 
   while (true) {
-    const response = await client.messages.stream({
+    const response = await client.messages.create({
       model: BEDROCK_MODEL_ID,
-      max_tokens: 65535,
+      max_tokens: 8192,
       messages: toAnthropicMessages(history) as any,
       ...(tools.length > 0 ? { tools: tools as any, tool_choice: { type: 'auto' } as any } : {}),
-    }).finalMessage();
+    });
 
     const stopReason = response.stop_reason;
     const content = response.content;

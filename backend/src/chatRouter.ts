@@ -63,7 +63,7 @@ function attachmentToContentBlock(attachment: FilePayload): ContentBlock {
  *
  * Request body: { message: string, attachments?: FilePayload[] }
  * Success response (200): { message: string }
- * Error response (502): { error: string }
+ * Error response (400): { error: string }
  *
  * Requirements: 4.1, 4.2, 4.3, 4.4, 4.5
  */
@@ -97,13 +97,13 @@ chatRouter.post('/', async (req, res) => {
 
     // Explicitly echo the CORS header on error responses. The cors() middleware
     // runs before the route handler but async errors can bypass its header-setting
-    // logic, causing Cloudflare 502s to reach the browser without CORS headers.
+    // logic, causing Cloudflare 400s to reach the browser without CORS headers.
     const origin = req.headers.origin;
     if (origin) {
       res.set('Access-Control-Allow-Origin', origin);
       res.set('Vary', 'Origin');
     }
 
-    res.status(502).json({ error: errorMessage });
+    res.status(400).json({ error: errorMessage });
   }
 });

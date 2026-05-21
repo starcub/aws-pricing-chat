@@ -250,7 +250,7 @@ When Claude returns a `tool_use` block, `MCPManager` looks up the tool name in `
 | Scenario | Handling |
 |---|---|
 | `ANTHROPIC_API_KEY` missing at startup | Log error, `process.exit(1)` |
-| Claude API HTTP error | Catch in `claudeOrchestrator`, throw typed `ClaudeError`; `chatRouter` returns HTTP 502 |
+| Claude API HTTP error | Catch in `claudeOrchestrator`, throw typed `ClaudeError`; `chatRouter` returns HTTP 400 |
 | MCP tool invocation failure | Return `{ type: 'tool_result', content: 'Error: <message>', is_error: true }` to Claude; loop continues |
 | MCP server unexpected exit | Log warning, attempt restart up to 3 times with 1s/2s/4s back-off; if all retries fail, mark server unavailable and return error for any tool calls routed to it |
 | File > 10 MB | Rejected client-side before submission; never reaches backend |
