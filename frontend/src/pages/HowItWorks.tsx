@@ -114,25 +114,16 @@ function HowItWorks() {
           </p>
         </section>
 
-        <section>
-          <h2>🛠️ Technical Details</h2>
-          <p>
-            Built with modern AWS serverless and container technologies:
-          </p>
-          <ul className="how-it-works__tech-list">
-            <li><strong>Frontend:</strong> React + TypeScript, hosted on S3 + CloudFront</li>
-            <li><strong>Backend:</strong> Node.js on ECS Fargate</li>
-            <li><strong>AI:</strong> Claude 3.5 via Amazon Bedrock</li>
-            <li><strong>Pricing:</strong> MCP servers → AWS Pricing API</li>
-            <li><strong>Region:</strong> Deployed in ap-southeast-2 (Sydney)</li>
-          </ul>
-        </section>
       </main>
 
       <footer className="how-it-works__footer">
         <Link to="/" className="how-it-works__cta">
           Start Estimating →
         </Link>
+        <p className="how-it-works__attribution">Built with ❤️ by Shawn Jiang</p>
+        <p className="how-it-works__build-info">
+          v{__BUILD_VERSION__} &middot; {new Date(__BUILD_TIME__).toLocaleString()}
+        </p>
       </footer>
     </div>
   );

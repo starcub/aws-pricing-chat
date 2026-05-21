@@ -243,6 +243,19 @@
   transform: translateY(-1px);
 }
 
+.how-it-works__attribution {
+  margin: 1rem 0 0;
+  font-size: 0.875rem;
+  color: var(--gray-500);
+}
+
+.how-it-works__build-info {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  color: var(--gray-400);
+  font-family: monospace;
+}
+
 /* Responsive */
 @media (max-width: 640px) {
   .how-it-works__flow {
