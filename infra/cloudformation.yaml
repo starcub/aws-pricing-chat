@@ -584,8 +584,8 @@ Resources:
     Type: AWS::ECS::TaskDefinition
     Properties:
       Family: aws-pricing-chat-backend
-      Cpu: '512'        # 0.5 vCPU
-      Memory: '1024'    # 1 GB
+      Cpu: '256'        # 0.25 vCPU
+      Memory: '512'    # 512 MB
       NetworkMode: awsvpc
       RequiresCompatibilities:
         - FARGATE

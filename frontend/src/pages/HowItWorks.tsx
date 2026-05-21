@@ -68,12 +68,12 @@ function HowItWorks() {
               <div className="how-it-works__arrow">→</div>
               <div className="how-it-works__mcp-group">
                 <div className="how-it-works__node how-it-works__node--mcp">
-                  <span>AWS Pricing API</span>
+                  <span>AWS Pricing MCP Server</span>
                   <small>Real-time pricing data</small>
                 </div>
                 <div className="how-it-works__mcp-divider" />
                 <div className="how-it-works__node how-it-works__node--mcp">
-                  <span>Pricing Calculator</span>
+                  <span>AWS Pricing Calculator MCP Server</span>
                   <small>Shareable estimates</small>
                 </div>
               </div>
@@ -116,7 +116,7 @@ function HowItWorks() {
           <h2>🔒 Privacy & Data</h2>
           <p>
             Your conversations are processed securely. Files and messages are not stored
-            permanently — each session is ephemeral and cleared when you start a new chat.
+            permanently, each session is ephemeral and cleared when you start a new chat.
             Pricing queries are made via MCP servers that call AWS's public pricing API.
           </p>
         </section>
