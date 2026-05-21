@@ -16,7 +16,7 @@ import { mcpManager } from './MCPManager.js';
 const SENSENOVA_MODEL_ID = 'sensenova-6.7-flash-lite';
 
 // Cross-region inference profile ID.
-const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-5';
+const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
 
 // Lazy client — initialized on first call so dotenv has loaded by then.
 let _client: OpenAI | null = null;
