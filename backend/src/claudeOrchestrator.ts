@@ -16,13 +16,7 @@ import { mcpManager } from './MCPManager.js';
 const SENSENOVA_MODEL_ID = 'sensenova-6.7-flash-lite';
 
 // Cross-region inference profile ID.
-// The prefix must match the AWS region where the ECS task runs:
-//   us.  → us-east-1 / us-west-2
-//   eu.  → eu-west-1 etc.
-//   ap.  → ap-southeast-2 etc.
-// Using ap. here because ECS runs in ap-southeast-2.
-// Locally (us-east-1) the us. prefix works, which is why it passed local testing.
-const BEDROCK_MODEL_ID = 'ap.anthropic.claude-sonnet-4-5';
+const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-5';
 
 // Lazy client — initialized on first call so dotenv has loaded by then.
 let _client: OpenAI | null = null;
@@ -280,10 +274,7 @@ async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string):
 
   const client = new AnthropicBedrock({
     apiKey: bedrockApiKey,
-    awsRegion,
-    // Fail fast — Cloudflare has a 100s proxy timeout; stay well under it.
-    timeout: 80_000,
-    maxRetries: 0,
+    awsRegion
   });
 
   let history = [...messages];
