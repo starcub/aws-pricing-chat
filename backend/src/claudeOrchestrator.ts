@@ -15,8 +15,17 @@ import { mcpManager } from './MCPManager.js';
 
 const SENSENOVA_MODEL_ID = 'sensenova-6.7-flash-lite';
 
-// Cross-region inference profile ID.
-const BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
+// Cross-region inference profile ID — prefix is derived at runtime from the
+// calling region so the same code works locally (us-*) and on ECS (ap-southeast-2).
+const BEDROCK_MODEL_BASE = 'anthropic.claude-sonnet-4-6';
+
+function getBedrockModelId(region: string): string {
+  if (region.startsWith('us-')) return `us.${BEDROCK_MODEL_BASE}`;
+  if (region.startsWith('eu-')) return `eu.${BEDROCK_MODEL_BASE}`;
+  if (region.startsWith('ap-')) return `ap.${BEDROCK_MODEL_BASE}`;
+  // Fallback: no cross-region prefix (direct model ID)
+  return BEDROCK_MODEL_BASE;
+}
 
 // Lazy client — initialized on first call so dotenv has loaded by then.
 let _client: OpenAI | null = null;
@@ -282,7 +291,7 @@ async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string):
 
   while (true) {
     const response = await client.messages.create({
-      model: BEDROCK_MODEL_ID,
+      model: getBedrockModelId(awsRegion),
       max_tokens: 8192,
       messages: toAnthropicMessages(history) as any,
       ...(tools.length > 0 ? { tools: tools as any, tool_choice: { type: 'auto' } as any } : {}),
