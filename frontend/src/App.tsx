@@ -163,7 +163,17 @@ function App() {
           aria-label="Bedrock API Key"
         />
         {bedrockApiKey && (
-          <span className="app__bedrock-active">Using Claude Sonnet 4.6 via Bedrock</span>
+          <span className="app__bedrock-active">
+            Using Claude Sonnet 4.6 via Bedrock
+            <button
+              type="button"
+              className="app__bedrock-clear"
+              onClick={() => setBedrockApiKey('')}
+              aria-label="Switch to free model"
+            >
+              Use Free Model
+            </button>
+          </span>
         )}
       </div>
 

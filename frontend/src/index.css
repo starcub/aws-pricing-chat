@@ -303,6 +303,27 @@ body {
   color: var(--aws-orange-dark);
   font-weight: 600;
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.app__bedrock-clear {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--gray-600);
+  background: var(--gray-100);
+  border: 1px solid var(--gray-300);
+  border-radius: 4px;
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.app__bedrock-clear:hover {
+  background: var(--gray-200);
+  color: var(--aws-squid-ink);
 }
 
 /* ============================================================
