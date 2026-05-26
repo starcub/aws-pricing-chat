@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - 'infra/cloudformation.yaml'
+      - 'infra/cloudformation-ec2.yaml'
       - '.github/workflows/deploy-infrastructure.yaml'
   workflow_dispatch:
 
@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 env:
-  AWS_REGION: ap-southeast-2
+  AWS_REGION: us-east-1
+  STACK_NAME: aws-pricing-chat-ec2
 
 jobs:
   deploy-infrastructure:
@@ -30,58 +31,40 @@ jobs:
           role-to-assume: ${{ secrets.AWS_CFN_DEPLOYER_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Get ECR repository URI
-        id: ecr
-        run: |
-          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          IMAGE_URI=$ACCOUNT_ID.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/aws-pricing-chat-backend:latest
-          echo "image_uri=$IMAGE_URI" >> $GITHUB_OUTPUT
-
       - name: Deploy CloudFormation stack
         run: |
           aws cloudformation deploy \
-            --stack-name aws-pricing-chat \
-            --template-file infra/cloudformation.yaml \
+            --stack-name ${{ env.STACK_NAME }} \
+            --template-file infra/cloudformation-ec2.yaml \
             --region ${{ env.AWS_REGION }} \
             --capabilities CAPABILITY_NAMED_IAM \
             --no-fail-on-empty-changeset \
             --parameter-overrides \
-              SenseNovaApiKey="${{ secrets.SENSENOVA_API_KEY }}" \
-              BackendImageUri="${{ steps.ecr.outputs.image_uri }}" \
-              CloudFrontCertificateArn="${{ vars.CLOUDFRONT_CERTIFICATE_ARN }}" \
-              AlbCertificateArn="${{ vars.ALB_CERTIFICATE_ARN }}"
+              RuntimeS3Bucket=awsquote-deploy \
+              RuntimeS3Key=app-runtime.tar.gz \
+              SenseNovaApiKey="${{ secrets.SENSENOVA_API_KEY }}"
 
       - name: Get stack outputs
         run: |
           echo "### Infrastructure Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### DNS Records (add to Cloudflare)" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Name | Type | Target | Proxy |" >> $GITHUB_STEP_SUMMARY
-          echo "|------|------|--------|-------|" >> $GITHUB_STEP_SUMMARY
-          
-          CF_DOMAIN=$(aws cloudformation describe-stacks \
-            --stack-name aws-pricing-chat \
-            --query "Stacks[0].Outputs[?OutputKey=='CloudflareCnameApex'].OutputValue" \
-            --output text \
-            --region ${{ env.AWS_REGION }})
-          
-          ALB_DOMAIN=$(aws cloudformation describe-stacks \
-            --stack-name aws-pricing-chat \
-            --query "Stacks[0].Outputs[?OutputKey=='CloudflareCnameApi'].OutputValue" \
-            --output text \
-            --region ${{ env.AWS_REGION }})
-          
-          echo "| awsquote.com | CNAME | $CF_DOMAIN | ON (orange) |" >> $GITHUB_STEP_SUMMARY
-          echo "| www.awsquote.com | CNAME | $CF_DOMAIN | ON (orange) |" >> $GITHUB_STEP_SUMMARY
-          echo "| api.awsquote.com | CNAME | $ALB_DOMAIN | OFF (grey) |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "#### Resources" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          
+
           aws cloudformation describe-stacks \
-            --stack-name aws-pricing-chat \
+            --stack-name ${{ env.STACK_NAME }} \
             --query "Stacks[0].Outputs" \
             --output table \
             --region ${{ env.AWS_REGION }} >> $GITHUB_STEP_SUMMARY
+
+          PUBLIC_IP=$(aws cloudformation describe-stacks \
+            --stack-name ${{ env.STACK_NAME }} \
+            --query "Stacks[0].Outputs[?OutputKey=='PublicIp'].OutputValue" \
+            --output text \
+            --region ${{ env.AWS_REGION }})
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Access the app at: **http://$PUBLIC_IP** (or via Cloudflare at https://awsquote.com)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Connect via SSM:" >> $GITHUB_STEP_SUMMARY
+          echo '```bash' >> $GITHUB_STEP_SUMMARY
+          echo "aws ssm start-session --target \$(aws cloudformation describe-stacks --stack-name ${{ env.STACK_NAME }} --query \"Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue\" --output text --region ${{ env.AWS_REGION }})" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY

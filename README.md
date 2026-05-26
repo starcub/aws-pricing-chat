@@ -145,3 +145,78 @@ Serve `frontend/dist/` with any static file server, pointing it at the same orig
 | `AWS_REGION` | Yes | — | AWS region where Bedrock is enabled (e.g. `us-east-1`) |
 | `FRONTEND_ORIGIN` | No | `http://localhost:5173` | Allowed CORS origin for the frontend |
 | `PORT` | No | `3001` | Port the Express server listens on |
+
+## EC2 Deployment
+
+Deploy the application on a single EC2 instance (t4g.small, us-east-1) with nginx and SSM Session Manager. No Docker required.
+
+### 1. Build the application
+
+```bash
+npm run build
+```
+
+### 2. Package the runtime bundle
+
+```bash
+tar czf ~/source/app-runtime.tar.gz \
+  backend/dist backend/node_modules backend/package.json \
+  frontend/dist frontend/package.json
+```
+
+### 3. Upload the runtime bundle to S3
+
+```bash
+aws s3 cp ~/source/app-runtime.tar.gz s3://awsquote-deploy/app-runtime.tar.gz
+```
+
+### 4. Deploy the CloudFormation stack
+
+```bash
+aws cloudformation deploy \
+  --template-file infra/cloudformation-ec2.yaml \
+  --stack-name aws-pricing-chat-ec2 \
+  --parameter-overrides \
+    RuntimeS3Bucket=awsquote-deploy \
+    RuntimeS3Key=app-runtime.tar.gz \
+    SenseNovaApiKey=sk-xxxxxxxxxxxxxxxxxxxxx \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --region us-east-1
+```
+
+The stack creates a VPC, public subnet, security group, IAM role with SSM/ Bedrock permissions, an Elastic IP, and the EC2 instance. User data installs Node.js 22, uv, and nginx, then starts the backend (systemd) and nginx.
+
+Access the app at the EIP shown in the stack outputs. Connect to the instance via:
+
+```bash
+aws ssm start-session --target <instance-id>
+```
+
+Restart the backend after deploying a new bundle:
+
+```bash
+sudo systemctl restart aws-pricing-chat
+```
+
+## Manual Update (EC2)
+
+After making code changes, build and upload from your local machine:
+
+```bash
+npm run build
+tar czf /tmp/app-runtime.tar.gz \
+  backend/dist backend/node_modules backend/package.json \
+  frontend/dist frontend/package.json
+aws s3 cp /tmp/app-runtime.tar.gz s3://awsquote-deploy/
+```
+
+Then SSH into the EC2 and apply:
+
+```bash
+sudo aws s3 cp s3://awsquote-deploy/app-runtime.tar.gz /tmp/app-runtime.tar.gz
+sudo rm -rf /opt/aws-pricing-chat/frontend /opt/aws-pricing-chat/backend
+sudo tar xzf /tmp/app-runtime.tar.gz -C /opt/aws-pricing-chat
+# Edit .env if needed (e.g. FRONTEND_ORIGIN, SYSTEM_PROMPT)
+sudo vim /opt/aws-pricing-chat/.env
+sudo systemctl restart aws-pricing-chat
+```

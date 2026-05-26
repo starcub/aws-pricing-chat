@@ -5,6 +5,16 @@ import { MessageThread } from './components/MessageThread';
 import { InputBar } from './components/InputBar';
 import { sendMessage, resetSession } from './chatApi';
 
+function generateId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
 // AWS smile SVG logo mark
 function AwsLogo() {
   return (
@@ -53,7 +63,7 @@ function App() {
     }));
 
     const userMessage: Message = {
-      id: crypto.randomUUID(),
+      id: generateId(),
       role: 'user',
       content: text,
       attachments: attachments.length > 0 ? attachments : undefined,
@@ -65,13 +75,13 @@ function App() {
       const responseText = await sendMessage(text, files, bedrockApiKey);
       setMessages((prev) => [
         ...prev,
-        { id: crypto.randomUUID(), role: 'assistant', content: responseText },
+        { id: generateId(), role: 'assistant', content: responseText },
       ]);
     } catch (err) {
       const errorText = err instanceof Error ? err.message : 'An unexpected error occurred.';
       setMessages((prev) => [
         ...prev,
-        { id: crypto.randomUUID(), role: 'assistant', content: errorText, isError: true },
+        { id: generateId(), role: 'assistant', content: errorText, isError: true },
       ]);
     } finally {
       setIsLoading(false);

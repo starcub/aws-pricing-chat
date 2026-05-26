@@ -1,0 +1,552 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AWS Pricing Chat - EC2 deployment on t4g.small (us-east-1).
+  Hosts frontend (nginx) and backend (Node.js) on a single
+  Graviton ARM instance. No Docker required.
+
+Parameters:
+
+  RuntimeS3Bucket:
+    Type: String
+    Description: >
+      S3 bucket containing the pre-built runtime bundle.
+      Create the bundle with:
+        npm run build
+        tar czf /tmp/app-runtime.tar.gz \\
+          backend/dist backend/node_modules backend/package.json \\
+          frontend/dist frontend/package.json
+        aws s3 cp /tmp/app-runtime.tar.gz s3://your-bucket/
+
+  RuntimeS3Key:
+    Type: String
+    Description: S3 key for the runtime bundle (e.g., app-runtime.tar.gz).
+
+  VpcCidr:
+    Type: String
+    Default: '10.0.0.0/24'
+
+  SubnetCidr:
+    Type: String
+    Default: '10.0.0.0/24'
+
+  SenseNovaApiKey:
+    Type: String
+    NoEcho: true
+    Description: SenseNova API key for the default LLM provider.
+
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-6.1-arm64
+
+Resources:
+
+  SenseNovaApiKeyParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /pricing-chat-ec2/SENSENOVA_API_KEY
+      Type: String
+      Value: !Ref SenseNovaApiKey
+      Description: SenseNova API key for AWS Pricing Chat (EC2 deployment)
+
+  Vpc:
+
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ec2-vpc
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ec2-igw
+
+  VpcGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetCidr
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ec2-subnet
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ec2-rt
+
+  Route:
+    Type: AWS::EC2::Route
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: '0.0.0.0/0'
+      GatewayId: !Ref InternetGateway
+
+  SubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref RouteTable
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP and HTTPS to the EC2 instance
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        # Cloudflare IPv4 ranges — http
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 173.245.48.0/20
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 103.21.244.0/22
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 103.22.200.0/22
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 103.31.4.0/22
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 141.101.64.0/18
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 108.162.192.0/18
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 190.93.240.0/20
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 188.114.96.0/20
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 197.234.240.0/22
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 198.41.128.0/17
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 162.158.0.0/15
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 104.16.0.0/13
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 104.24.0.0/14
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 172.64.0.0/13
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 131.0.72.0/22
+        # Cloudflare IPv4 ranges — https
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 173.245.48.0/20
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 103.21.244.0/22
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 103.22.200.0/22
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 103.31.4.0/22
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 141.101.64.0/18
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 108.162.192.0/18
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 190.93.240.0/20
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 188.114.96.0/20
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 197.234.240.0/22
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 198.41.128.0/17
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 162.158.0.0/15
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 104.16.0.0/13
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 104.24.0.0/14
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 172.64.0.0/13
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 131.0.72.0/22
+        # Cloudflare IPv6 ranges — http
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: 2400:cb00::/32
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: 2606:4700::/32
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: 2803:f800::/32
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: 2405:b500::/32
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: 2405:8100::/32
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: 2a06:98c0::/29
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIpv6: 2c0f:f248::/32
+        # Cloudflare IPv6 ranges — https
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: 2400:cb00::/32
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: 2606:4700::/32
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: 2803:f800::/32
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: 2405:b500::/32
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: 2405:8100::/32
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: 2a06:98c0::/29
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: 2c0f:f248::/32
+
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ec2-sg
+
+  IamRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: aws-pricing-chat-ec2-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: AppPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - pricing:DescribeServices
+                  - pricing:GetAttributeValues
+                  - pricing:GetProducts
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/pricing-chat-ec2/*'
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub 'arn:aws:s3:::${RuntimeS3Bucket}/${RuntimeS3Key}'
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource: '*'
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref IamRole
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ec2/aws-pricing-chat
+      RetentionInDays: 30
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ec2-eip
+
+  Ec2Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: SenseNovaApiKeyParam
+    Properties:
+      InstanceType: t4g.small
+      ImageId: !Ref AmiId
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref SecurityGroup
+      IamInstanceProfile: !Ref InstanceProfile
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 20
+            VolumeType: gp3
+      Tags:
+        - Key: Name
+          Value: aws-pricing-chat-ec2
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -ex
+
+          exec > >(tee /var/log/user-data.log|logger -t user-data) 2>&1
+
+          echo "=== Starting user data script ==="
+
+          # ── 1. System packages ──────────────────────────────────────────────
+          dnf update -y
+          dnf install -y nginx
+
+          # ── 2. Node.js 22 (ARM64) ───────────────────────────────────────────
+          curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -
+          dnf install -y nodejs
+          node --version
+
+          # ── 3. uv (Python package manager for uvx at runtime) ───────────────
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          cp /root/.local/bin/uv /usr/local/bin/uv
+          cp /root/.local/bin/uvx /usr/local/bin/uvx
+          uvx --version
+
+          # ── 4. Download and extract the pre-built runtime bundle ────────────
+          mkdir -p /opt/aws-pricing-chat
+          aws s3 cp s3://${RuntimeS3Bucket}/${RuntimeS3Key} /tmp/app-runtime.tar.gz
+          tar xzf /tmp/app-runtime.tar.gz -C /opt/aws-pricing-chat
+          ls -la /opt/aws-pricing-chat/
+
+          # ── 5. Retrieve API key and write .env ──────────────────────────────
+          SENSENOVA_API_KEY=$(aws ssm get-parameter \
+            --name /pricing-chat-ec2/SENSENOVA_API_KEY \
+            --with-decryption \
+            --query Parameter.Value \
+            --output text)
+
+          cat > /opt/aws-pricing-chat/.env << ENVEOF
+          SENSENOVA_API_KEY=$SENSENOVA_API_KEY
+          AWS_REGION=${AWS::Region}
+          FRONTEND_ORIGIN=https://awsquote.com
+          PORT=3001
+          NODE_ENV=production
+          ENVEOF
+
+          # ── 6. nginx: serve frontend static files, proxy /api to backend ──
+          cat > /etc/nginx/conf.d/aws-pricing-chat.conf << 'NGINXCONF'
+          # Restore original visitor IP from Cloudflare
+          real_ip_header CF-Connecting-IP;
+          set_real_ip_from 173.245.48.0/20;
+          set_real_ip_from 103.21.244.0/22;
+          set_real_ip_from 103.22.200.0/22;
+          set_real_ip_from 103.31.4.0/22;
+          set_real_ip_from 141.101.64.0/18;
+          set_real_ip_from 108.162.192.0/18;
+          set_real_ip_from 190.93.240.0/20;
+          set_real_ip_from 188.114.96.0/20;
+          set_real_ip_from 197.234.240.0/22;
+          set_real_ip_from 198.41.128.0/17;
+          set_real_ip_from 162.158.0.0/15;
+          set_real_ip_from 104.16.0.0/13;
+          set_real_ip_from 104.24.0.0/14;
+          set_real_ip_from 172.64.0.0/13;
+          set_real_ip_from 131.0.72.0/22;
+          set_real_ip_from 2400:cb00::/32;
+          set_real_ip_from 2606:4700::/32;
+          set_real_ip_from 2803:f800::/32;
+          set_real_ip_from 2405:b500::/32;
+          set_real_ip_from 2405:8100::/32;
+          set_real_ip_from 2a06:98c0::/29;
+          set_real_ip_from 2c0f:f248::/32;
+
+          server {
+              listen 80 default_server;
+              server_name awsquote.com www.awsquote.com;
+              root /opt/aws-pricing-chat/frontend/dist;
+
+              # Deny requests with no/invalid Host header
+              if ($host !~ ^(awsquote\.com|www\.awsquote\.com)$) {
+                  return 444;
+              }
+
+              index index.html;
+
+              client_max_body_size 10m;
+
+              gzip on;
+              gzip_types text/css application/javascript application/json image/svg+xml;
+              gzip_min_length 256;
+
+              location /api/ {
+                  proxy_pass http://127.0.0.1:3001;
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade $http_upgrade;
+                  proxy_set_header Connection 'upgrade';
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+                  proxy_cache_bypass $http_upgrade;
+                  proxy_read_timeout 120s;
+              }
+
+              location / {
+                  try_files $uri $uri/ /index.html;
+                  add_header Cache-Control "public, max-age=3600";
+              }
+          }
+          NGINXCONF
+
+          rm -f /etc/nginx/conf.d/default.conf
+
+          # ── 7. systemd service for the backend ─────────────────────────────
+          cat > /etc/systemd/system/aws-pricing-chat.service << 'UNIT'
+          [Unit]
+          Description=AWS Pricing Chat Backend
+          After=network.target
+          Wants=cloud-init.service
+
+          [Service]
+          Type=simple
+          User=ec2-user
+          Group=ec2-user
+          WorkingDirectory=/opt/aws-pricing-chat
+          ExecStart=/usr/bin/node backend/dist/server.js
+          Restart=on-failure
+          RestartSec=10
+          StandardOutput=journal
+          StandardError=journal
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+
+          # ── 8. Fix permissions ─────────────────────────────────────────────
+          chown -R ec2-user:ec2-user /opt/aws-pricing-chat
+
+          # ── 9. Start services ──────────────────────────────────────────────
+          systemctl daemon-reload
+          systemctl enable aws-pricing-chat
+          systemctl start aws-pricing-chat
+          systemctl enable nginx
+          systemctl start nginx
+
+          echo "=== User data script complete ==="
+
+  ElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      InstanceId: !Ref Ec2Instance
+      AllocationId: !GetAtt ElasticIp.AllocationId
+
+Outputs:
+
+  InstanceId:
+    Description: EC2 instance ID
+    Value: !Ref Ec2Instance
+
+  PublicIp:
+    Description: Elastic IP address of the EC2 instance (persists across stop/start)
+    Value: !Ref ElasticIp
+
+  PublicDnsName:
+    Description: Public DNS name of the EC2 instance
+    Value: !GetAtt Ec2Instance.PublicDnsName
+
+  InstanceUrl:
+    Description: URL to access the application
+    Value: !Sub 'http://${ElasticIp}'
