@@ -453,6 +453,10 @@ Resources:
           set_real_ip_from 2a06:98c0::/29;
           set_real_ip_from 2c0f:f248::/32;
 
+          # Rate limit: 6 requests/min per IP on /api/chat (bursts of 3 queued)
+          limit_req_zone $binary_remote_addr zone=chat_limit:10m rate=6r/m;
+          limit_req_status 429;
+
           server {
               listen 80 default_server;
               server_name awsquote.com www.awsquote.com;
@@ -470,6 +474,20 @@ Resources:
               gzip on;
               gzip_types text/css application/javascript application/json image/svg+xml;
               gzip_min_length 256;
+
+              location /api/chat {
+                  limit_req zone=chat_limit burst=3 nodelay;
+                  proxy_pass http://127.0.0.1:3001;
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade $http_upgrade;
+                  proxy_set_header Connection 'upgrade';
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+                  proxy_cache_bypass $http_upgrade;
+                  proxy_read_timeout 120s;
+              }
 
               location /api/ {
                   proxy_pass http://127.0.0.1:3001;

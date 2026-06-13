@@ -39,8 +39,12 @@ app.use(express.json({ limit: '50mb' }));
 app.use('/api/chat', chatRouter);
 app.use('/api/reset', resetRouter);
 
-// Diagnostic endpoint — shows which MCP tools are loaded
+// Diagnostic endpoint — only available in non-production environments
 app.get('/api/tools', (_req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    res.status(404).json({ error: 'Not found' });
+    return;
+  }
   const tools = mcpManager.getToolDefinitions();
   const states = mcpManager.getServerStates();
   res.json({

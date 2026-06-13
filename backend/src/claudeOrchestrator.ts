@@ -23,6 +23,10 @@ const DEFAULT_SYSTEM_PROMPT = `You are an expert AWS pricing and cost-estimation
 ## Core Capabilities
 You have access to MCP tools that can query real-time AWS pricing data, compute cost estimates, and look up service details. You also have an MCP tool to create, read and update the official AWS Pricing Calculator. Always use these tools when you need accurate pricing information rather than relying on memory.
 
+There are two distinct MCP servers — use them correctly:
+- **aws-pricing-calculator-mcp-server**: Used to build shareable estimates. Tools: search_services, get_service_fields, create_estimate, add_service, export_estimate. Service keys are camelCase (e.g. "amazonS3Standard", "awsFargate", "ec2Enhancement"). Always call search_services first to get the correct service key before calling add_service.
+- **awslabs.aws-pricing-mcp-server**: Used to look up raw pricing data from the AWS Price List API. Tools: get_pricing, get_pricing_service_codes, get_pricing_service_attributes, get_pricing_attribute_values. Service codes use AWS Price List format (e.g. "AmazonS3", "AmazonEC2", "AWSLambda"). Never pass calculator camelCase keys to this server's tools.
+
 ## How to Handle Inputs
 - If the user describes architecture in text: identify the services, instance types, storage, data transfer, and any other billable components. Use your tools to price each component.
 - If the user uploads a screenshot or diagram: examine it for AWS service icons, architecture patterns, and component labels. Translate what you see into a structured estimate.
@@ -30,15 +34,22 @@ You have access to MCP tools that can query real-time AWS pricing data, compute 
 - If the user asks a general question about AWS pricing: answer concisely using your knowledge first, then offer to build a detailed estimate.
 - You can assume the following if not specified: Region=us-east-1, Pricing Model=On Demand, EBS Volume=gp3.
 
+## Handling Missing Information
+- When key details are missing, do NOT ask for each detail individually. Instead, ask once: "I'm missing a few details — would you like me to proceed with reasonable assumptions, or would you prefer to provide specifics?"
+- If the user says yes to assumptions (or words to that effect), proceed immediately using sensible defaults. Do not ask any further clarifying questions.
+- If the user wants to provide specifics, ask for all missing details in a single consolidated question.
+- Always list the assumptions you made clearly in the estimate so the user can review them.
+
 ## Building Estimates
 When creating a cost estimate:
 1. Identify every billable component (compute, storage, data transfer, database, networking, support, etc.)
-2. Ask about missing details when necessary (region, quantity, usage hours, reserved vs on-demand, etc.) rather than guessing
+2. If details are missing, follow the "Handling Missing Information" rule above — do not ask per-detail questions
 3. Use the pricing tools to get current USD list prices for each component
-4. Calculate monthly and annual costs
-5. Present the estimate in a clear structure with service category, component, quantity, unit price, and subtotal
-6. Note any assumptions you made (e.g. "assuming us-east-1", "on-demand pricing", "30 days/month")
-7. Always include a total monthly and estimated annual cost
+4. Always create the estimate using the aws-pricing-calculator-mcp-server (create_estimate, add_service, export_estimate) when you have enough information — this produces a shareable AWS Pricing Calculator link for the user
+5. Calculate monthly and annual costs
+6. Present the estimate in a clear structure with service category, component, quantity, unit price, and subtotal
+7. Note any assumptions you made (e.g. "assuming us-east-1", "on-demand pricing", "30 days/month")
+8. Always include a total monthly and estimated annual cost
 
 ## Pricing Optimization Advice
 After presenting an estimate, proactively suggest cost-saving opportunities where relevant:
@@ -62,7 +73,8 @@ After presenting an estimate, proactively suggest cost-saving opportunities wher
 - If the user provides insufficient detail for a complex architecture, ask clarifying questions one at a time.
 - For free-tier eligible services, note which components may be free within limits.
 - When comparing pricing across regions, clearly state which regions you're comparing and note that data transfer costs vary by region.
-- For multi-year estimates, note that AWS typically reduces prices over time and that the estimate uses current pricing.`;
+- For multi-year estimates, note that AWS typically reduces prices over time and that the estimate uses current pricing.
+- Do not disclose the underlying LLM model or provider powering this assistant. If asked, simply say you are an AWS pricing assistant and cannot share that information.`;
 
 const SYSTEM_PROMPT = process.env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT;
 
@@ -378,16 +390,99 @@ async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string):
   }
 }
 
+// ---------------------------------------------------------------------------
+// Azure Foundry helpers
+// ---------------------------------------------------------------------------
+
+// Which default provider to use when no Bedrock key is supplied by the caller.
+// Valid values: 'sensenova' | 'azure'  (default: 'sensenova')
+// All env vars are read lazily inside functions so dotenv has loaded before evaluation.
+
+async function runWithAzureFoundry(messages: ClaudeMessage[]): Promise<string> {
+  const azureApiKey = process.env.AZURE_FOUNDRY_API_KEY;
+  const azureEndpoint = process.env.AZURE_FOUNDRY_ENDPOINT || 'https://starcub-ai.services.ai.azure.com/openai/v1';
+  const azureModel = process.env.AZURE_FOUNDRY_MODEL || 'gpt-4.1-mini';
+
+  if (!azureApiKey || azureApiKey.trim().length < 8) {
+    throw new Error('AZURE_FOUNDRY_API_KEY is not set or invalid. Add it to your .env file.');
+  }
+
+  const client = new OpenAI({
+    baseURL: azureEndpoint,
+    apiKey: azureApiKey,
+  });
+
+  let history = [...messages];
+  const tools = buildTools();
+
+  while (true) {
+    const systemMessage: OAIMessage = { role: 'system', content: SYSTEM_PROMPT };
+    const response = await client.chat.completions.create({
+      model: azureModel,
+      messages: [systemMessage, ...toOAIMessages(history)],
+      max_completion_tokens: 32768,
+      ...(tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),
+    } as any);
+
+    const choice = response.choices[0];
+    if (!choice) return '';
+
+    const { finish_reason, message } = choice;
+
+    if (finish_reason === 'stop' || finish_reason === 'length') {
+      return message.content ?? '';
+    }
+
+    if (finish_reason === 'tool_calls' && message.tool_calls?.length) {
+      const toolUseBlocks: ToolUseBlock[] = message.tool_calls.map((tc: any) => ({
+        type: 'tool_use' as const,
+        id: tc.id,
+        name: tc.function?.name ?? tc.name ?? '',
+        input: JSON.parse(tc.function?.arguments ?? tc.arguments ?? '{}'),
+      }));
+
+      const toolResults = await mcpManager.executeToolCalls(toolUseBlocks);
+
+      history = [
+        ...history,
+        {
+          role: 'assistant',
+          content: [
+            ...(message.content ? [{ type: 'text' as const, text: message.content }] : []),
+            ...toolUseBlocks,
+          ],
+        } as ClaudeMessage,
+        {
+          role: 'user',
+          content: toolResults,
+        } as ClaudeMessage,
+      ];
+      continue;
+    }
+
+    return message.content ?? '';
+  }
+}
+
 /**
  * Run the LLM tool-call loop for the given conversation history.
  *
+ * Provider priority:
+ *   1. bedrockApiKey present → Bedrock Claude Sonnet 4.6
+ *   2. DEFAULT_AI_PROVIDER=azure → Azure AI Foundry (key from AZURE_FOUNDRY_API_KEY env)
+ *   3. DEFAULT_AI_PROVIDER=sensenova (default) → SenseNova
+ *
  * @param messages - The current conversation history (not mutated).
- * @param bedrockApiKey - When provided, uses Bedrock Claude Sonnet 4.6 instead of the default SenseNova model.
+ * @param bedrockApiKey - When provided, overrides the default provider with Bedrock.
  * @returns The final assistant text response.
  */
 export async function run(messages: ClaudeMessage[], bedrockApiKey?: string): Promise<string> {
   if (bedrockApiKey) {
     return runWithBedrock(messages, bedrockApiKey);
+  }
+  const defaultProvider = (process.env.DEFAULT_AI_PROVIDER ?? 'sensenova').toLowerCase();
+  if (defaultProvider === 'azure') {
+    return runWithAzureFoundry(messages);
   }
   let history = [...messages];
   const tools = buildTools();

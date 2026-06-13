@@ -42,10 +42,10 @@ function About() {
             <li>Promotional credits</li>
           </ul>
           <p>
-            Always verify estimates in the official 
-             <a href="https://calculator.aws" target="_blank" rel="noopener noreferrer">
-               AWS Pricing Calculator
-            </a> before making architectural decisions.
+            Always verify estimates in the official{' '}
+            <a href="https://calculator.aws" target="_blank" rel="noopener noreferrer">
+              AWS Pricing Calculator
+            </a>{' '}before making architectural decisions.
           </p>
         </section>
 

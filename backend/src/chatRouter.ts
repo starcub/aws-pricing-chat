@@ -93,7 +93,7 @@ chatRouter.post('/', async (req, res) => {
   } catch (err: unknown) {
     // Requirement 4.5: if the Claude API returns an error, return an HTTP error response.
     const errorMessage = err instanceof Error ? err.message : String(err);
-    console.error(`[chatRouter] Error (provider: ${bedrockApiKey ? 'Bedrock' : 'SenseNova'}):`, errorMessage);
+    console.error(`[chatRouter] Error (provider: ${bedrockApiKey ? 'Bedrock' : process.env.DEFAULT_AI_PROVIDER ?? 'SenseNova'}):`, errorMessage);
 
     // Explicitly echo the CORS header on error responses. The cors() middleware
     // runs before the route handler but async errors can bypass its header-setting

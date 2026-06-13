@@ -109,6 +109,16 @@ function HowItWorks() {
               <h3>Instant Results</h3>
               <p>No clicking through pricing calculators.</p>
             </div>
+            <div className="how-it-works__feature">
+              <span className="how-it-works__feature-icon">🆓</span>
+              <h3>Flexible &amp; Free</h3>
+              <p>Completely free to use, or bring your own Bedrock API key to power it with Claude Sonnet.</p>
+            </div>
+            <div className="how-it-works__feature">
+              <span className="how-it-works__feature-icon">🔗</span>
+              <h3>Official Calculator Link</h3>
+              <p>Generates a shareable AWS Pricing Calculator link so you can review, tweak, and share your estimate.</p>
+            </div>
           </div>
         </section>
 
@@ -127,7 +137,7 @@ function HowItWorks() {
         <Link to="/" className="how-it-works__cta">
           Start Estimating →
         </Link>
-        <p className="how-it-works__attribution">Built with ❤️ by Shawn Jiang</p>
+        <p className="how-it-works__attribution">Built with ❤️ by <a href="https://www.linkedin.com/in/shawnjiang/" target="_blank" rel="noopener noreferrer">Shawn Jiang</a></p>
         <p className="how-it-works__build-info">
           v{__BUILD_VERSION__} &middot; {new Date(__BUILD_TIME__).toLocaleString()}
         </p>

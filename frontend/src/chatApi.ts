@@ -65,7 +65,7 @@ async function fileToPayload(file: File): Promise<FilePayload> {
  *
  * @param message - The user's text message.
  * @param files   - Zero or more File objects to attach.
- * @param bedrockApiKey - Optional Bedrock API key to use Claude Sonnet 4.6 via Bedrock instead of the default SenseNova model.
+ * @param bedrockApiKey - Optional Bedrock API key to use Claude Sonnet 4.6 via Bedrock.
  * @returns The assistant's response text.
  * @throws Error with the `error` field from the response body on non-2xx responses.
  */

@@ -29,7 +29,7 @@ function AwsLogo() {
 
 const EXAMPLE_PROMPTS = [
   'Create an estimate for 5x t3.medium EC2 in us-east-1',
-  'Create a cost estimate for a serverless API with 1M requests/month in Singapore',
+  'Create a cost estimate for a serverless API with 50M requests/month in Singapore',
   'What is the cost for RDS PostgreSQL db.r6g.large, Multi-AZ in Sydney'
 ];
 
@@ -169,7 +169,7 @@ function App() {
           className="app__bedrock-input"
           value={bedrockApiKey}
           onChange={(e) => setBedrockApiKey(e.target.value)}
-          placeholder="Enter your Bedrock API Key to use Claude Sonnet 4.6. Leave empty to use default free model."
+          placeholder="Enter your Bedrock API Key to use Claude Sonnet 4.6. Leave empty to use default model."
           aria-label="Bedrock API Key"
         />
         {bedrockApiKey && (
@@ -179,9 +179,9 @@ function App() {
               type="button"
               className="app__bedrock-clear"
               onClick={() => setBedrockApiKey('')}
-              aria-label="Switch to free model"
+              aria-label="Switch to default model"
             >
-              Use Free Model
+              Use Default Model
             </button>
           </span>
         )}
