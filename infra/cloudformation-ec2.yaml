@@ -34,6 +34,28 @@ Parameters:
     NoEcho: true
     Description: SenseNova API key for the default LLM provider.
 
+  DefaultAiProvider:
+    Type: String
+    Default: 'sensenova'
+    AllowedValues: ['sensenova', 'azure']
+    Description: Default AI provider — 'sensenova' or 'azure'.
+
+  AzureFoundryApiKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Azure AI Foundry API key (required when DefaultAiProvider=azure).
+
+  AzureFoundryEndpoint:
+    Type: String
+    Default: 'https://starcub-ai.services.ai.azure.com/openai/v1/'
+    Description: Azure AI Foundry endpoint URL.
+
+  AzureFoundryModel:
+    Type: String
+    Default: 'gpt-5.4-mini'
+    Description: Azure AI Foundry deployment/model name.
+
   AmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-6.1-arm64
@@ -47,6 +69,14 @@ Resources:
       Type: String
       Value: !Ref SenseNovaApiKey
       Description: SenseNova API key for AWS Pricing Chat (EC2 deployment)
+
+  AzureFoundryApiKeyParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /pricing-chat-ec2/AZURE_FOUNDRY_API_KEY
+      Type: String
+      Value: !Ref AzureFoundryApiKey
+      Description: Azure AI Foundry API key for AWS Pricing Chat (EC2 deployment)
 
   Vpc:
 
@@ -365,7 +395,7 @@ Resources:
 
   Ec2Instance:
     Type: AWS::EC2::Instance
-    DependsOn: SenseNovaApiKeyParam
+    DependsOn: [SenseNovaApiKeyParam, AzureFoundryApiKeyParam]
     Properties:
       InstanceType: t4g.small
       ImageId: !Ref AmiId
@@ -411,15 +441,25 @@ Resources:
           tar xzf /tmp/app-runtime.tar.gz -C /opt/aws-pricing-chat
           ls -la /opt/aws-pricing-chat/
 
-          # ── 5. Retrieve API key and write .env ──────────────────────────────
+          # ── 5. Retrieve API keys and write .env ─────────────────────────────
           SENSENOVA_API_KEY=$(aws ssm get-parameter \
             --name /pricing-chat-ec2/SENSENOVA_API_KEY \
             --with-decryption \
             --query Parameter.Value \
             --output text)
 
+          AZURE_FOUNDRY_API_KEY=$(aws ssm get-parameter \
+            --name /pricing-chat-ec2/AZURE_FOUNDRY_API_KEY \
+            --with-decryption \
+            --query Parameter.Value \
+            --output text)
+
           cat > /opt/aws-pricing-chat/.env << ENVEOF
+          DEFAULT_AI_PROVIDER=${DefaultAiProvider}
           SENSENOVA_API_KEY=$SENSENOVA_API_KEY
+          AZURE_FOUNDRY_API_KEY=$AZURE_FOUNDRY_API_KEY
+          AZURE_FOUNDRY_ENDPOINT=${AzureFoundryEndpoint}
+          AZURE_FOUNDRY_MODEL=${AzureFoundryModel}
           AWS_REGION=${AWS::Region}
           FRONTEND_ORIGIN=https://awsquote.com
           PORT=3001

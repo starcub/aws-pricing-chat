@@ -42,7 +42,11 @@ jobs:
             --parameter-overrides \
               RuntimeS3Bucket=awsquote-deploy \
               RuntimeS3Key=app-runtime.tar.gz \
-              SenseNovaApiKey="${{ secrets.SENSENOVA_API_KEY }}"
+              SenseNovaApiKey="${{ secrets.SENSENOVA_API_KEY }}" \
+              DefaultAiProvider="${{ secrets.DEFAULT_AI_PROVIDER }}" \
+              AzureFoundryApiKey="${{ secrets.AZURE_FOUNDRY_API_KEY }}" \
+              AzureFoundryEndpoint="${{ secrets.AZURE_FOUNDRY_ENDPOINT }}" \
+              AzureFoundryModel="${{ secrets.AZURE_FOUNDRY_MODEL }}"
 
       - name: Get stack outputs
         run: |
