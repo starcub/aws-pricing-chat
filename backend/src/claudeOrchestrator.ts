@@ -400,7 +400,7 @@ async function runWithBedrock(messages: ClaudeMessage[], bedrockApiKey: string):
 
 async function runWithAzureFoundry(messages: ClaudeMessage[]): Promise<string> {
   const azureApiKey = process.env.AZURE_FOUNDRY_API_KEY;
-  const azureEndpoint = process.env.AZURE_FOUNDRY_ENDPOINT || 'https://starcub-ai.services.ai.azure.com/openai/v1';
+  const azureEndpoint = process.env.AZURE_FOUNDRY_ENDPOINT || 'https://your-resource.services.ai.azure.com/openai/v1';
   const azureModel = process.env.AZURE_FOUNDRY_MODEL || 'gpt-4.1-mini';
 
   if (!azureApiKey || azureApiKey.trim().length < 8) {

@@ -48,7 +48,7 @@ Parameters:
 
   AzureFoundryEndpoint:
     Type: String
-    Default: 'https://starcub-ai.services.ai.azure.com/openai/v1/'
+    Default: 'https://your-resource.services.ai.azure.com/openai/v1/'
     Description: Azure AI Foundry endpoint URL.
 
   AzureFoundryModel:
